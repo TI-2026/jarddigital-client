@@ -169,12 +169,12 @@ function AsesorSeguimientoCard({
             </span>
           )}
         </div>
-        <div className="md:hidden mt-1 flex min-w-0 items-center gap-1 text-[10px] font-mono text-muted-foreground">
+        <div className="md:hidden mt-1 inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-primary/10 bg-primary/5 px-2 py-1 text-[10px] font-mono text-muted-foreground whitespace-nowrap">
           <CreditCard size={10} className="text-primary shrink-0" />
-          <span className="shrink-0 font-semibold text-foreground/70">
+          <span className="shrink-0 font-semibold text-foreground/70 whitespace-nowrap">
             Cód. Pago:
           </span>
-          <span className="min-w-0 break-all font-semibold text-foreground">
+          <span className="min-w-0 font-semibold text-foreground whitespace-nowrap">
             {seg.codigo_pago || "Sin código"}
           </span>
         </div>
