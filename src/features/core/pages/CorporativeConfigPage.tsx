@@ -4,6 +4,7 @@ import { Building2, Shield, Smartphone, Package } from "lucide-react"; // <-- Im
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { BranchesManager } from "../components/branches/BranchesManager";
+import { GroupsManager } from "../components/branches/GroupsManager";
 import { ModalitiesManager } from "../components/modalities/ModalitiesManager";
 import { RolesManager } from "../components/roles/RolesManager";
 import { ProductosPage } from "@/features/products";
@@ -108,6 +109,7 @@ export const CorporativeConfigPage = () => {
             className="m-0 border-none outline-none data-[state=active]:animate-in data-[state=active]:fade-in data-[state=active]:slide-in-from-bottom-2 duration-300"
           >
             <BranchesManager />
+            <div className="mt-6"><GroupsManager /></div>
           </TabsContent>
 
           <TabsContent
