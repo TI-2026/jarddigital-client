@@ -51,6 +51,9 @@ export interface FilaBarraRendimiento {
 }
 
 export interface BarrasRendimientoParams {
+  id_sucursal?: number;
+  id_modalidad?: number;
+  id_grupo?: number;
   anio: number;
   estado_sot?: EstadoSOT;
   mes?: number; // si se manda -> Gráfico 2 (snapshot de un mes)

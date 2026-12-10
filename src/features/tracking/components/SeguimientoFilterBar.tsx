@@ -7,7 +7,15 @@ import { exportarExcelPendientes } from "../api";
 import type { SeguimientoFilters, EstadoSeguimientoType } from "../types";
 import { useAuth } from "@/features/auth/context/useAuth";
 import { userService } from "@/features/users/services/userService";
+import { api } from "@/api/axios";
 import { coreService } from "@/features/core/services/coreService";
+
+interface GrupoSeguimiento {
+  id: number;
+  id_sucursal: number;
+  id_modalidad: number;
+  grupo: number;
+}
 
 interface FilterBarProps {
   filters: SeguimientoFilters;
@@ -222,38 +230,49 @@ export function SeguimientoFilterBar({
 
   const opcionesModalidad = useMemo(() => {
     if (!filtroSedeId) return [];
-    // Si el usuario tiene sucursales asignadas, derivar las modalidades de ellas
+    const branch = todasLasBranches.find((b) => String(b.id) === filtroSedeId);
+    const modalidades = branch?.modalidades ?? [];
+
+    // Las modalidades de la sucursal ya vienen activas desde la API.
     if (workspaces.length > 0) {
       const unique = new Map<number, string>();
       workspaces
         .filter((w) => w.id_sucursal.toString() === filtroSedeId)
-        .forEach(w => unique.set(w.id_modalidad, w.nombre_modalidad));
+        .forEach((w) => {
+          const nombre = modalidades.find((item) => item.id === w.id_modalidad)?.nombre;
+          unique.set(w.id_modalidad, nombre ?? w.nombre_modalidad);
+        });
       return Array.from(unique.entries())
         .sort((a, b) => a[1].localeCompare(b[1]))
         .map(([id, nombre]) => ({ value: id.toString(), label: nombre }));
     }
     // Fallback: modalidades de la branch seleccionada en el sistema
-    const branch = todasLasBranches.find(b => b.id.toString() === filtroSedeId);
-    return (branch?.modalidades ?? [])
-      .filter(m => m.activo)
+    return [...modalidades]
       .sort((a, b) => a.nombre.localeCompare(b.nombre))
       .map(m => ({ value: m.id.toString(), label: m.nombre }));
   }, [workspaces, todasLasBranches, filtroSedeId]);
 
-  // Resuelve el id_modalidad_sede para cargar asesores.
-  // Prioriza workspaces del usuario; si están vacíos, busca en todasLasBranches.
-  const selectedModalidadSede = useMemo(() => {
-    if (!filtroSedeId || !filtroModalidadId) return undefined;
-    // 1) Desde las sucursales del usuario (caso normal)
-    const fromUser = workspaces.find(
-      (w) =>
-        w.id_sucursal.toString() === filtroSedeId &&
-        w.id_modalidad.toString() === filtroModalidadId
-    )?.id_modalidad_sede;
-    if (fromUser !== undefined) return fromUser;
-    // 2) No disponible desde el usuario — se omite carga de asesores
-    return undefined;
-  }, [workspaces, filtroSedeId, filtroModalidadId]);
+  const grupos = useQuery({
+    queryKey: ["core", "grupos-seguimiento"],
+    enabled: role === "encargado",
+    queryFn: async () => {
+      const { data } = await api.get<GrupoSeguimiento[]>("/core/sucursales-modalidades/");
+      return data;
+    },
+  });
+
+  const opcionesGrupo = (grupos.data ?? [])
+    .filter((grupo) =>
+      String(grupo.id_sucursal) === filtroSedeId &&
+      String(grupo.id_modalidad) === filtroModalidadId &&
+      (workspaces.length === 0 || workspaces.some((w) => w.id_modalidad_sede === grupo.id))
+    )
+    .sort((a, b) => a.grupo - b.grupo)
+    .map((grupo) => ({ value: String(grupo.id), label: `Grupo ${grupo.grupo}` }));
+
+  const modalidadesSedeIds = filters.modalidad_sede
+    ? String(filters.modalidad_sede)
+    : opcionesGrupo.map((opcion) => opcion.value).join(",");
 
   const handleSedeChange = (val: string) => {
     setFiltroSedeId(val);
@@ -268,31 +287,34 @@ export function SeguimientoFilterBar({
 
   const handleModalidadChange = (val: string) => {
     setFiltroModalidadId(val);
-    // Busca el id_modalidad_sede desde los workspaces del usuario si están disponibles
-    const ws = workspaces.find(
-      (w) => w.id_sucursal.toString() === filtroSedeId && w.id_modalidad.toString() === val
-    );
     update({
       id_modalidad: val ? Number(val) : undefined,
-      modalidad_sede: ws?.id_modalidad_sede,
+      modalidad_sede: undefined,
       nombre_asesor: undefined
     });
   };
 
   useEffect(() => {
-    if (!selectedModalidadSede) {
+    if (!modalidadesSedeIds) {
+      setCargandoAsesores(false);
       setAsesoresOpciones([]);
       return;
     }
 
     let isMounted = true;
+    setAsesoresOpciones([]);
     setCargandoAsesores(true);
-    userService
-      .getAll({ id_modalidad_sede: selectedModalidadSede, activo: true })
-      .then((data) => {
+    Promise.all(
+      modalidadesSedeIds.split(",").map((id) =>
+        userService.getAll({ id_modalidad_sede: Number(id), activo: true }),
+      ),
+    )
+      .then((groups) => {
+        const data = [...new Map(groups.flat().map((advisor) => [advisor.id, advisor])).values()];
         if (!isMounted) return;
         const asesores = data
           .filter((u) => u.rol?.codigo === "ASESOR")
+          .sort((a, b) => a.nombre_completo.localeCompare(b.nombre_completo, "es"))
           .map((a) => ({ value: a.nombre_completo, label: a.nombre_completo }));
         setAsesoresOpciones(asesores);
       })
@@ -301,12 +323,12 @@ export function SeguimientoFilterBar({
         if (isMounted) setCargandoAsesores(false);
       });
     return () => { isMounted = false; };
-  }, [selectedModalidadSede]);
+  }, [modalidadesSedeIds]);
 
   return (
     <div className="space-y-3">
       {/* Row 1: Search + toggles + Export */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 max-w-[360px]">
           <Search
             size={13}
@@ -331,7 +353,7 @@ export function SeguimientoFilterBar({
 
         {/* Filtro por Sede, Modalidad y nombre de asesor — solo para encargados */}
         {role === "encargado" && (
-          <div className="flex items-center gap-2 flex-1">
+          <div className="flex flex-wrap items-center gap-2 flex-1">
             <Select
               value={filtroSedeId}
               onChange={handleSedeChange}
@@ -346,6 +368,18 @@ export function SeguimientoFilterBar({
                 options={opcionesModalidad}
                 placeholder="Todas las modalidades"
                 className="w-[150px]"
+              />
+            )}
+            {filtroSedeId && filtroModalidadId && (
+              <Select
+                value={String(filters.modalidad_sede ?? "")}
+                onChange={(val) => update({
+                  modalidad_sede: val ? Number(val) : undefined,
+                  nombre_asesor: undefined,
+                })}
+                options={opcionesGrupo}
+                placeholder={grupos.isError ? "Error al cargar grupos" : grupos.isPending ? "Cargando grupos…" : "Todos los grupos"}
+                className="w-[145px]"
               />
             )}
             {filtroSedeId && filtroModalidadId && (
@@ -497,9 +531,17 @@ export function SeguimientoFilterBar({
               </span>
               <Select
                 value={String(filters.modalidad_sede ?? "")}
-                onChange={(v) =>
-                  update({ modalidad_sede: v ? Number(v) : undefined })
-                }
+                onChange={(v) => {
+                  const workspace = workspaces.find((ws) => String(ws.id_modalidad_sede) === v);
+                  setFiltroSedeId(workspace ? String(workspace.id_sucursal) : "");
+                  setFiltroModalidadId(workspace ? String(workspace.id_modalidad) : "");
+                  update({
+                    id_sucursal: workspace?.id_sucursal,
+                    id_modalidad: workspace?.id_modalidad,
+                    modalidad_sede: workspace?.id_modalidad_sede,
+                    nombre_asesor: undefined,
+                  });
+                }}
                 placeholder="Todas las sedes"
                 options={workspaces.map((ws) => ({
                   label: `${ws.nombre_sucursal} - ${ws.nombre_modalidad}`,

@@ -11,7 +11,8 @@ import {
 import { BarChart3, ChevronDown, Loader2, TrendingUp } from "lucide-react";
 import { useBarrasRendimientoMes } from "../hooks/useAnalytics";
 import { ESTADO_SOT_OPTIONS, type EstadoSOT } from "../types/analytics.types";
-import { FiltroSedeModalidad } from "./FiltroSedeModalidad";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/api/axios";
 import { useAuth } from "@/features/auth/context/useAuth";
 
 const MESES = [
@@ -29,6 +30,17 @@ const MESES = [
   "Diciembre",
 ];
 
+interface GrupoRendimiento {
+  id: number;
+  id_sucursal: number;
+  nombre_sucursal: string;
+  id_modalidad: number;
+  nombre_modalidad: string;
+  grupo: number;
+}
+
+const selectClass = "h-9 rounded-lg border border-border bg-background px-3 text-[13px]";
+
 export const BarrasRendimientoMes = () => {
   const { user } = useAuth();
   const puedeVerFiltrosSede =
@@ -38,27 +50,40 @@ export const BarrasRendimientoMes = () => {
   const [anio, setAnio] = useState(hoy.getFullYear());
   const [mes, setMes] = useState(hoy.getMonth() + 1);
   const [estadoSot, setEstadoSot] = useState<EstadoSOT>("ATENDIDO");
-  const [filtroSede, setFiltroSede] = useState("");
+  const [sede, setSede] = useState("");
+  const [modalidad, setModalidad] = useState("");
+  const [grupo, setGrupo] = useState("");
 
-  const { data, isLoading, isFetching } = useBarrasRendimientoMes({
+  const opciones = useQuery({
+    queryKey: ["core", "grupos-rendimiento"],
+    enabled: puedeVerFiltrosSede,
+    queryFn: async () => {
+      const { data } = await api.get<GrupoRendimiento[]>("/core/sucursales-modalidades/");
+      return data;
+    },
+  });
+  const grupos = opciones.data ?? [];
+  const sedes = new Map(grupos.map((item) => [item.id_sucursal, item.nombre_sucursal]));
+  const gruposSede = grupos.filter((item) => String(item.id_sucursal) === sede);
+  const modalidades = new Map(gruposSede.map((item) => [item.id_modalidad, item.nombre_modalidad]));
+  const gruposModalidad = gruposSede
+    .filter((item) => String(item.id_modalidad) === modalidad)
+    .sort((a, b) => a.grupo - b.grupo);
+
+  const { data, isLoading, isFetching, isPlaceholderData, isError } = useBarrasRendimientoMes({
     anio,
     mes,
     estado_sot: estadoSot,
     filtro_activo: "todos",
+    id_sucursal: sede ? Number(sede) : undefined,
+    id_modalidad: modalidad ? Number(modalidad) : undefined,
+    id_grupo: grupo ? Number(grupo) : undefined,
   });
 
-  // Extraer opciones únicas de sede_modalidad de los datos
-  const opcionesSede = useMemo(() => {
-    if (!data) return [];
-    return [...new Set(data.map((f) => f.sede_modalidad))].sort();
-  }, [data]);
-
-  // Filtrar datos localmente por sede_modalidad
-  const dataFiltrada = useMemo(() => {
-    if (!data) return [];
-    if (!filtroSede) return data;
-    return data.filter((f) => f.sede_modalidad === filtroSede);
-  }, [data, filtroSede]);
+  const dataFiltrada = useMemo(
+    () => isPlaceholderData ? [] : data ?? [],
+    [data, isPlaceholderData],
+  );
 
   // Total de ventas según filtro
   const totalVentas = useMemo(() => {
@@ -113,11 +138,38 @@ export const BarrasRendimientoMes = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <FiltroSedeModalidad
-            opcionesSede={puedeVerFiltrosSede ? opcionesSede : []}
-            filtroSede={filtroSede}
-            onFiltroSedeChange={setFiltroSede}
-          />
+          {puedeVerFiltrosSede && (
+            <>
+              <select aria-label="Sede" className={selectClass} value={sede}
+                disabled={opciones.isPending || opciones.isError}
+                onChange={(e) => {
+                  setSede(e.target.value);
+                  setModalidad("");
+                  setGrupo("");
+                }}>
+                <option value="">Todas las sedes</option>
+                {[...sedes].map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
+              </select>
+              {sede && (
+                <select aria-label="Modalidad" className={selectClass} value={modalidad}
+                  onChange={(e) => {
+                    setModalidad(e.target.value);
+                    setGrupo("");
+                  }}>
+                  <option value="">Todas las modalidades</option>
+                  {[...modalidades].map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
+                </select>
+              )}
+              {modalidad && (
+                <select aria-label="Grupo" className={selectClass} value={grupo}
+                  onChange={(e) => setGrupo(e.target.value)}>
+                  <option value="">Todos los grupos</option>
+                  {gruposModalidad.map((item) => <option key={item.id} value={item.id}>Grupo {item.grupo}</option>)}
+                </select>
+              )}
+              {opciones.isError && <span role="alert">No se pudieron cargar las sedes y grupos.</span>}
+            </>
+          )}
 
           <div className="relative">
             <select
@@ -166,6 +218,7 @@ export const BarrasRendimientoMes = () => {
         </div>
       </div>
 
+      {isError && <p role="alert">No se pudo cargar el rendimiento.</p>}
       {/* Card con total de ventas */}
       {!isLoading && dataFiltrada.length > 0 && (
         <div className="flex items-center gap-2 mb-3 px-1">
@@ -181,7 +234,7 @@ export const BarrasRendimientoMes = () => {
         </div>
       )}
 
-      {isLoading ? (
+      {isLoading || isPlaceholderData ? (
         <div className="flex items-center justify-center h-72">
           <Loader2 size={20} className="animate-spin text-muted-foreground" />
         </div>
