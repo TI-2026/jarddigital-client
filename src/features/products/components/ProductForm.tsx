@@ -33,12 +33,9 @@ const schema = z.object({
     .refine((v) => !isNaN(Number(v)) && Number(v) >= 0, "Debe ser positivo"),
   comision_base_campo: z
     .string()
-    .optional()
-    .nullable()
-    .refine((v) => {
-      if (!v) return true; // Es opcional/nulo
-      return !isNaN(Number(v)) && Number(v) >= 0;
-    }, "Debe ser positivo si se ingresa"),
+    .trim()
+    .min(1, "Ingresa la comisión CAMPO")
+    .refine((v) => Number.isFinite(Number(v)) && Number(v) >= 0, "Debe ser mayor o igual a 0"),
   fecha_fin_vigencia: z.string().nullable().optional(),
   activo: z.boolean(),
 });
@@ -375,10 +372,6 @@ export function ProductoForm({
   const onSubmit = form.handleSubmit(async (values) => {
     const payload = {
       ...values,
-      // Aseguramos que envíe null si está vacío
-      comision_base_campo: values.comision_base_campo
-        ? values.comision_base_campo
-        : null,
       fecha_fin_vigencia: values.fecha_fin_vigencia || null,
     };
 
@@ -538,16 +531,13 @@ export function ProductoForm({
                   render={({ field }) => (
                     <TextInput
                       label="Comisión CAMPO (S/)"
+                      required
                       type="number"
                       step="0.01"
                       min="0"
-                      placeholder="Opcional"
+                      placeholder="0.00"
                       error={err.comision_base_campo?.message}
                       {...field}
-                      value={field.value ?? ""}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                        field.onChange(e.target.value || null)
-                      }
                     />
                   )}
                 />

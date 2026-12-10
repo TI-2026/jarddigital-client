@@ -357,14 +357,13 @@ export const AsesorFinancesPage = () => {
                         </td>
                         <td className="px-4 py-3 text-right font-medium text-foreground">
                           S/{" "}
-                          {dashboard.modalidad_aplicada === "CAMPO" &&
-                          venta.producto_comision_base_campo
-                            ? Number(
-                                venta.producto_comision_base_campo,
-                              ).toFixed(2)
-                            : Number(venta.producto_comision_base_call).toFixed(
-                                2,
-                              )}
+                          {Number(
+                            venta.origen_modalidad_codigo?.toUpperCase() === "CAMPO"
+                              ? venta.producto_comision_base_campo ?? 0
+                              : venta.origen_modalidad_codigo?.toUpperCase() === "CALL"
+                                ? venta.producto_comision_base_call ?? 0
+                                : 0,
+                          ).toFixed(2)}
                         </td>
                       </tr>
                     ))

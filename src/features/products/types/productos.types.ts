@@ -23,7 +23,7 @@ export interface CreateProductoPayload {
   es_alto_valor: boolean;
   costo_fijo_plan: string;
   comision_base_call: string;
-  comision_base_campo?: string | null;
+  comision_base_campo: string;
   fecha_fin_vigencia: string | null;
   activo: boolean;
 }

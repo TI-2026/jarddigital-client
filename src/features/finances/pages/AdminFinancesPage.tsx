@@ -767,13 +767,13 @@ export const AdminFinancesPage = () => {
                                 </td>
                                 <td className="px-4 py-3 text-right font-medium text-foreground">
                                   S/{" "}
-                                  {liveData.modalidad_aplicada === "CAMPO"
-                                    ? Number(
-                                        venta.producto_comision_base_campo || 0,
-                                      ).toFixed(2)
-                                    : Number(
-                                        venta.producto_comision_base_call || 0,
-                                      ).toFixed(2)}
+                                  {Number(
+                                    venta.origen_modalidad_codigo?.toUpperCase() === "CAMPO"
+                                      ? venta.producto_comision_base_campo ?? 0
+                                      : venta.origen_modalidad_codigo?.toUpperCase() === "CALL"
+                                        ? venta.producto_comision_base_call ?? 0
+                                        : 0,
+                                  ).toFixed(2)}
                                 </td>
                               </tr>
                             ))
