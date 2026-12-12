@@ -10,6 +10,10 @@ export interface AttendanceUser {
   id: number;
   nombre_completo: string;
   id_rol: number;
+  perfil_laboral?: {
+    fecha_inicio_contrato?: string | null;
+    fecha_cese?: string | null;
+  } | null;
   rol?: {
     id: number;
     codigo: string;

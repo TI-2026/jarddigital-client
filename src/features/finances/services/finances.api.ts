@@ -25,6 +25,7 @@ export type ReglaComisionPayload = Omit<
 >;
 
 export interface HistoricoPlanilla {
+  rol?: string | null;
   id: number;
   id_usuario: number;
   nombre_asesor: string;
@@ -54,7 +55,7 @@ export interface MiDashboardRespuesta {
   nombre_completo: string;
   modalidad_aplicada: string;
   sede_aplicada: string;
-  escenario_sueldo: "ESTANDAR" | "ELITE";
+  escenario_sueldo: "FIJO" | "ESTANDAR" | "ELITE";
   escenario_comisiones: "ESTANDAR" | "ELITE";
   ventas_instaladas: number;
   ventas_pagadas: number;
@@ -64,6 +65,9 @@ export interface MiDashboardRespuesta {
   porcentaje_pozo: number | string;
   multiplicador_av: number | string;
   comision_neta: number | string;
+  asistencias: number;
+  dias_pagados: number;
+  sueldo_por_asistencia: number | string;
   dias_falta: number;
   descuento_faltas: number | string;
   sueldo_neto_final: number | string;
@@ -125,6 +129,19 @@ export const getPlanillas = async (params?: {
 }) => {
   const { data } = await api.get<HistoricoPlanilla[]>(`/finances/planillas/`, {
     params,
+  });
+  return data;
+};
+
+export interface AsesorPeriodo {
+  rol: string;
+  id_usuario: number;
+  nombre_asesor: string;
+}
+
+export const getAsesoresPeriodo = async (mes: number, anio: number) => {
+  const { data } = await api.get<AsesorPeriodo[]>("/finances/planillas/asesores-periodo/", {
+    params: { mes, anio },
   });
   return data;
 };
@@ -204,6 +221,9 @@ export interface NoAsesorPlanilla {
   sede_aplicada: string;
   sueldo_base: string;
   comision_neta: string;
+  asistencias: number;
+  dias_pagados: number;
+  sueldo_por_asistencia: number | string;
   dias_falta: number;
   descuento_faltas: string;
   sueldo_neto_final: string;

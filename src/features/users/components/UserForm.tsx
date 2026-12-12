@@ -144,6 +144,7 @@ export const UserForm = ({
       // Mapeo seguro con Optional Chaining desde el backend
       sueldo_base_part_time: user?.perfil_laboral?.sueldo_base_part_time ?? "",
       fecha_inicio_contrato: user?.perfil_laboral?.fecha_inicio_contrato ?? "",
+      fecha_cese: user?.perfil_laboral?.fecha_cese ?? "",
     },
   });
 
@@ -311,12 +312,13 @@ export const UserForm = ({
 
     // Construcción del objeto anidado o null según la nota técnica del backend
     const perfilLaboralFinal =
-      values.sueldo_base_part_time || values.fecha_inicio_contrato
+      values.sueldo_base_part_time || values.fecha_inicio_contrato || values.fecha_cese || user?.perfil_laboral
         ? {
             sueldo_base_part_time: values.sueldo_base_part_time
               ? Number(values.sueldo_base_part_time).toFixed(2)
               : "0.00",
             fecha_inicio_contrato: values.fecha_inicio_contrato || null,
+            fecha_cese: values.fecha_cese || null,
           }
         : null;
 
@@ -545,7 +547,7 @@ export const UserForm = ({
 
           <div className="flex flex-col gap-1.5">
             <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-[0.06em] font-mono flex items-center gap-1">
-              <Calendar size={12} /> Fecha Inicio de Contrato
+              <Calendar size={12} /> Fecha de inicio de contrato
             </label>
             <input
               type="date"
@@ -560,6 +562,27 @@ export const UserForm = ({
             {errors.fecha_inicio_contrato && (
               <p className="text-[11px] text-destructive flex items-center gap-1 mt-0.5">
                 <AlertCircle size={11} /> {errors.fecha_inicio_contrato.message}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-medium text-muted-foreground uppercase tracking-[0.06em] font-mono flex items-center gap-1">
+              <Calendar size={12} /> Último día del vínculo
+            </label>
+            <input
+              type="date"
+              className={cn(
+                "h-11 bg-background border rounded-xl px-3.5 font-sans text-sm text-foreground transition-all outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10",
+                errors.fecha_cese
+                  ? "border-destructive"
+                  : "border-border",
+              )}
+              {...register("fecha_cese")}
+            />
+            {errors.fecha_cese && (
+              <p className="text-[11px] text-destructive flex items-center gap-1 mt-0.5">
+                <AlertCircle size={11} /> {errors.fecha_cese.message}
               </p>
             )}
           </div>

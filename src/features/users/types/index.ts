@@ -22,6 +22,7 @@ export interface UserWorkspace {
 export interface PerfilLaboral {
   sueldo_base_part_time: string;
   fecha_inicio_contrato: string | null;
+  fecha_cese?: string | null;
 }
 
 export interface User {

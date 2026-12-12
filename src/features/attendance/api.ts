@@ -31,7 +31,8 @@ export function useGlobalAttendanceData(filters: AttendanceFilters) {
     queryFn: async () => {
       // Params para el endpoint de usuarios (excluye DUEÑO a nivel de UI)
       const userParams: Record<string, any> = {
-        activo: true,
+        mes_asistencia: mes,
+        anio_asistencia: anio,
         page_size: 500,
       };
 
@@ -106,19 +107,24 @@ export function useSaveMultiAsistenciaMasiva() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (payloads: SaveAsistenciaMasivaPayload[]) => {
-      const promises = payloads.map((payload) =>
-        api.post("/finances/asistencias/guardado_masivo/", payload),
+      const resultados = await Promise.allSettled(
+        payloads.map((payload) => api.post("/finances/asistencias/guardado_masivo/", payload)),
       );
-      await Promise.all(promises);
-      return true;
+      const errores = resultados.filter((resultado) => resultado.status === "rejected");
+      if (errores.length === resultados.length && errores.length > 0) throw errores[0].reason;
+      return errores.length;
     },
-    onSuccess: () => {
-      toast.success("Asistencias guardadas exitosamente");
-      qc.invalidateQueries({ queryKey: attendanceKeys.all });
+    onSuccess: (sedesConError) => {
+      if (sedesConError > 0) {
+        toast.error(`No se guardaron las asistencias de ${sedesConError} sede(s). Revisa la lista e inténtalo nuevamente.`);
+      } else {
+        toast.success("Asistencias guardadas exitosamente");
+      }
     },
     onError: (error) => {
       toast.error(extractApiError(error));
     },
+    onSettled: () => qc.invalidateQueries({ queryKey: attendanceKeys.all }),
   });
 }
 

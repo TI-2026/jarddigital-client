@@ -47,6 +47,11 @@ export const userFormSchema = z.object({
       "Debe ser un monto numérico positivo",
     ),
   fecha_inicio_contrato: z.string().optional(),
-});
+  fecha_cese: z.string().optional(),
+}).refine(
+  ({ fecha_inicio_contrato, fecha_cese }) =>
+    !fecha_inicio_contrato || !fecha_cese || fecha_cese >= fecha_inicio_contrato,
+  { path: ["fecha_cese"], message: "El cese debe ser igual o posterior al ingreso." },
+);
 
 export type UserFormValues = z.infer<typeof userFormSchema>;

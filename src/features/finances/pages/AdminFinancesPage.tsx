@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Calculator,
   Calendar,
@@ -20,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   getPlanillas,
+  getAsesoresPeriodo,
   ejecutarLiquidacionMasiva,
   extraerErrorFinanzas,
   getExportarPlanillasExcelUrl,
@@ -27,7 +29,6 @@ import {
   getPlanillasNoAsesores,
   type HistoricoPlanilla,
   type MiDashboardRespuesta,
-  type NoAsesorPlanilla,
 } from "../services/finances.api";
 import { toast } from "sonner";
 import { api } from "@/api/axios";
@@ -52,10 +53,23 @@ export const AdminFinancesPage = () => {
   const [mes, setMes] = useState<number>(hoy.getMonth() + 1);
   const [anio, setAnio] = useState<number>(hoy.getFullYear());
   const [planillas, setPlanillas] = useState<HistoricoPlanilla[]>([]);
-  const [noAsesores, setNoAsesores] = useState<NoAsesorPlanilla[]>([]);
   const [isLoadingTable, setIsLoadingTable] = useState<boolean>(true);
   const [isLiquidating, setIsLiquidating] = useState<boolean>(false);
   const [busquedaNombre, setBusquedaNombre] = useState<string>("");
+
+  const asesoresPeriodo = useQuery({
+    queryKey: ["planillas", "asesores-periodo", mes, anio],
+    queryFn: () => getAsesoresPeriodo(mes, anio),
+  });
+  const { data: noAsesores = [] } = useQuery({
+    queryKey: ["planillas", "no-asesores", mes, anio],
+    queryFn: () => getPlanillasNoAsesores(mes, anio),
+  });
+  const idsLiquidados = new Set(planillas.map((planilla) => planilla.id_usuario));
+  const asesoresPendientes = (asesoresPeriodo.data ?? []).filter((asesor) =>
+    asesor.rol === "ASESOR" && !idsLiquidados.has(asesor.id_usuario) &&
+    asesor.nombre_asesor.toLowerCase().includes(busquedaNombre.toLowerCase())
+  );
 
   // Estados del Ojo de Dios
   const [showLiveModal, setShowLiveModal] = useState<boolean>(false);
@@ -73,12 +87,8 @@ export const AdminFinancesPage = () => {
   const fetchPlanillas = useCallback(async () => {
     setIsLoadingTable(true);
     try {
-      const [dataAsesores, dataNoAsesores] = await Promise.all([
-        getPlanillas({ mes_fiscal: mes, anio_fiscal: anio }),
-        getPlanillasNoAsesores(mes, anio),
-      ]);
-      setPlanillas(dataAsesores);
-      setNoAsesores(dataNoAsesores);
+      const data = await getPlanillas({ mes_fiscal: mes, anio_fiscal: anio });
+      setPlanillas(data);
     } catch {
       toast.error("Error de lectura");
     } finally {
@@ -152,7 +162,7 @@ export const AdminFinancesPage = () => {
     const mesNombre = MESES.find((m) => m.valor === mes)?.nombre;
     toast.warning(`¿Liquidar mes de ${mesNombre} ${anio}?`, {
       description:
-        "Esto calculará y guardará irreversiblemente el sueldo de todos los asesores activos.",
+        "Se guardarán las liquidaciones del período según las fechas del vínculo registradas en Colaboradores.",
       duration: 10000,
       action: {
         label: "Sí, ejecutar",
@@ -200,7 +210,7 @@ export const AdminFinancesPage = () => {
 
   // Filtrar no-asesores por nombre
   const noAsesoresFiltrados = noAsesores.filter((p) =>
-    busquedaNombre === "" ||
+    !idsLiquidados.has(p.id_usuario) &&
     p.nombre_completo.toLowerCase().includes(busquedaNombre.toLowerCase())
   );
 
@@ -285,7 +295,7 @@ export const AdminFinancesPage = () => {
           </a>
           <button
             onClick={handleEjecutarLiquidacion}
-            disabled={isLiquidating}
+            disabled={isLiquidating || asesoresPeriodo.isPending || asesoresPeriodo.isError}
             className={cn(
               "h-10 px-6 rounded-md font-medium text-sm flex items-center justify-center gap-2 text-primary-foreground shadow-sm transition-all whitespace-nowrap",
               isLiquidating
@@ -306,15 +316,18 @@ export const AdminFinancesPage = () => {
         </div>
       </div>
 
+      {asesoresPeriodo.isError && (
+        <p role="alert" className="text-sm text-destructive">No se pudo cargar los asesores del período.</p>
+      )}
       <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col">
-        {isLoadingTable ? (
+        {isLoadingTable || asesoresPeriodo.isPending ? (
           <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
             <RefreshCw size={32} className="animate-spin text-primary mb-4" />
             <p className="text-sm font-medium">
               Cargando registros financieros...
             </p>
           </div>
-        ) : planillasFiltradas.length === 0 && noAsesoresFiltrados.length === 0 ? (
+        ) : planillasFiltradas.length === 0 && noAsesoresFiltrados.length === 0 && asesoresPendientes.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
             <AlertCircle size={40} className="text-muted-foreground/50 mb-3" />
             <p className="text-base font-medium text-foreground">
@@ -326,7 +339,7 @@ export const AdminFinancesPage = () => {
             <table className="w-full text-sm text-left">
               <thead className="bg-muted/50 text-muted-foreground uppercase text-[11px] font-semibold tracking-wider">
                 <tr>
-                  <th className="px-4 py-3">Asesor</th>
+                  <th className="px-4 py-3">Colaborador</th>
                   <th className="px-4 py-3 text-center">
                     Ventas <br />
                     (Inst. / Pag.)
@@ -336,7 +349,7 @@ export const AdminFinancesPage = () => {
                     Comisión <br />
                     (% / Mult.)
                   </th>
-                  <th className="px-4 py-3 text-right">Desc. Faltas</th>
+                  <th className="px-4 py-3 text-right">Ajuste del sueldo</th>
                   <th className="px-4 py-3 text-right bg-primary/5 text-primary">
                     Neto a Pagar
                   </th>
@@ -344,6 +357,19 @@ export const AdminFinancesPage = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
+                {asesoresPendientes.map((asesor) => (
+                  <tr key={`pendiente-${asesor.id_usuario}`} className="hover:bg-muted/30">
+                    <td className="px-4 py-3 font-medium">{asesor.nombre_asesor}</td>
+                    <td colSpan={5} className="px-4 py-3 text-muted-foreground">Pendiente de liquidar</td>
+                    <td className="px-4 py-3 text-center">
+                      <button type="button" className="p-2 hover:text-primary"
+                        aria-label={`Ver proyección de ${asesor.nombre_asesor}`}
+                        onClick={() => handleVerProyeccionEnVivo(asesor.id_usuario, asesor.nombre_asesor)}>
+                        <Eye size={15} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
                 {planillasFiltradas.map((row) => (
                   <tr
                     key={`planilla-${row.id}-${row.id_usuario}`}
@@ -416,7 +442,7 @@ export const AdminFinancesPage = () => {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center align-top pt-3">
-                      <button
+                      {(!row.rol || row.rol === "ASESOR") && <button
                         onClick={() =>
                           handleVerProyeccionEnVivo(
                             row.id_usuario,
@@ -427,7 +453,7 @@ export const AdminFinancesPage = () => {
                         className="p-1.5 mx-auto text-muted-foreground hover:text-primary bg-background border border-border rounded-lg shadow-sm transition-all hover:scale-105 flex items-center justify-center"
                       >
                         <Eye size={15} />
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 ))}
@@ -564,18 +590,13 @@ export const AdminFinancesPage = () => {
                         <span className="text-2xl font-bold text-foreground">
                           S/ {Number(liveData.sueldo_base_aplicado).toFixed(2)}
                         </span>
-                        {liveData.escenario_sueldo === "ELITE" && (
-                          <p className="text-[11px] font-medium text-yellow-600 mt-1 uppercase tracking-wider">
-                            ★ Sueldo Élite
-                          </p>
-                        )}
                       </div>
                     </div>
 
                     <div className="bg-card border border-border rounded-xl p-5 flex flex-col justify-between shadow-sm">
                       <div className="flex justify-between items-start">
                         <span className="text-sm font-medium text-muted-foreground">
-                          Faltas / Desc.
+                          Sueldo por asistencia
                         </span>
                         <div className="p-2 bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400 rounded-lg">
                           <AlertTriangle size={18} />
@@ -583,10 +604,10 @@ export const AdminFinancesPage = () => {
                       </div>
                       <div className="mt-4">
                         <span className="text-2xl font-bold text-red-600 dark:text-red-400">
-                          - S/ {Number(liveData.descuento_faltas).toFixed(2)}
+                          S/ {Number(liveData.sueldo_por_asistencia).toFixed(2)}
                         </span>
                         <p className="text-xs text-muted-foreground mt-1">
-                          {liveData.dias_falta} falta(s) en{" "}
+                          {liveData.asistencias} asistencias · {liveData.dias_pagados} días pagados en{" "}
                           {MESES.find((m) => m.valor === mes)?.nombre}
                         </p>
                       </div>
@@ -622,11 +643,6 @@ export const AdminFinancesPage = () => {
                             x{Number(liveData.multiplicador_av).toFixed(2)}
                           </span>
                         </div>
-                        {liveData.escenario_comisiones === "ELITE" && (
-                          <p className="text-[11px] font-medium text-yellow-600 mt-1 uppercase tracking-wider">
-                            ★ Regla Élite Aplicada
-                          </p>
-                        )}
                       </div>
                     </div>
 

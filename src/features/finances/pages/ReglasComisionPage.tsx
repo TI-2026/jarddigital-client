@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   XCircle,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 import {
   getReglasComision,
@@ -41,7 +40,7 @@ export const ReglasComisionPage = () => {
     alto_valor_nivel_1: 2,
     alto_valor_nivel_2: 3,
     alto_valor_nivel_3: 4,
-    sueldo_base_elite: "1130.00",
+    sueldo_base_elite: "0.00",
     activo: true,
   });
 
@@ -133,7 +132,7 @@ export const ReglasComisionPage = () => {
       alto_valor_nivel_1: 2,
       alto_valor_nivel_2: 3,
       alto_valor_nivel_3: 4,
-      sueldo_base_elite: "1130.00",
+      sueldo_base_elite: "0.00",
       activo: true,
     });
     setShowModal(true);
@@ -184,7 +183,6 @@ export const ReglasComisionPage = () => {
                 <tr>
                   <th className="px-4 py-3">Vigencia (Desde)</th>
                   <th className="px-4 py-3">Canal</th>
-                  <th className="px-4 py-3">Escenario</th>
                   <th className="px-4 py-3 text-center">
                     Metas (Medio/Óptimo)
                   </th>
@@ -204,18 +202,6 @@ export const ReglasComisionPage = () => {
                     <td className="px-4 py-3">
                       <span className="px-2 py-1 bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400 rounded-md text-[11px] font-bold">
                         {regla.codigo_modalidad}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={cn(
-                          "px-2 py-1 rounded-md text-[11px] font-bold",
-                          regla.escenario === "ELITE"
-                            ? "bg-yellow-100 text-yellow-700"
-                            : "bg-blue-100 text-blue-700",
-                        )}
-                      >
-                        {regla.escenario}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center">
@@ -305,20 +291,6 @@ export const ReglasComisionPage = () => {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-sm font-medium">Escenario</label>
-                  <select
-                    name="escenario"
-                    value={formData.escenario}
-                    onChange={handleChange}
-                    className="w-full h-9 px-3 bg-background border border-input rounded-md text-sm"
-                  >
-                    <option value="ESTANDAR">
-                      ESTÁNDAR (&lt; 20 Instalaciones)
-                    </option>
-                    <option value="ELITE">ÉLITE (≥ 20 Instalaciones)</option>
-                  </select>
-                </div>
-                <div className="space-y-1.5">
                   <label className="text-sm font-medium">Mín. para 50%</label>
                   <input
                     type="number"
@@ -380,22 +352,6 @@ export const ReglasComisionPage = () => {
                     className="w-full h-9 px-3 bg-background border border-input rounded-md text-sm"
                   />
                 </div>
-                {formData.escenario === "ELITE" && (
-                  <div className="space-y-1.5">
-                    <label className="text-sm font-medium">
-                      Sueldo Base Élite (S/)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      required
-                      name="sueldo_base_elite"
-                      value={formData.sueldo_base_elite}
-                      onChange={handleChange}
-                      className="w-full h-9 px-3 bg-background border border-input rounded-md text-sm border-yellow-500 focus:ring-yellow-500"
-                    />
-                  </div>
-                )}
                 <div className="flex items-center gap-2 h-9 mt-auto md:col-start-2">
                   <input
                     type="checkbox"

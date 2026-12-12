@@ -166,11 +166,6 @@ export const AsesorFinancesPage = () => {
                 <span className="text-2xl font-bold text-foreground">
                   S/ {Number(dashboard.sueldo_base_aplicado).toFixed(2)}
                 </span>
-                {dashboard.escenario_sueldo === "ELITE" && (
-                  <p className="text-[11px] font-medium text-yellow-600 mt-1 uppercase tracking-wider">
-                    ★ Sueldo Élite Activado
-                  </p>
-                )}
               </div>
             </div>
 
@@ -178,7 +173,7 @@ export const AsesorFinancesPage = () => {
             <div className="bg-card border border-border rounded-xl p-5 flex flex-col justify-between shadow-sm">
               <div className="flex justify-between items-start">
                 <span className="text-sm font-medium text-muted-foreground">
-                  Faltas / Desc.
+                  Sueldo por asistencia
                 </span>
                 <div className="p-2 bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400 rounded-lg">
                   <AlertTriangle size={18} />
@@ -186,10 +181,10 @@ export const AsesorFinancesPage = () => {
               </div>
               <div className="mt-4">
                 <span className="text-2xl font-bold text-red-600 dark:text-red-400">
-                  - S/ {Number(dashboard.descuento_faltas).toFixed(2)}
+                  S/ {Number(dashboard.sueldo_por_asistencia).toFixed(2)}
                 </span>
                 <p className="text-xs text-muted-foreground mt-1">
-                  {dashboard.dias_falta} falta(s) en{" "}
+                  {dashboard.asistencias} asistencias · {dashboard.dias_pagados} días pagados en{" "}
                   {MESES.find((m) => m.valor === mes)?.nombre}
                 </p>
               </div>
@@ -224,11 +219,6 @@ export const AsesorFinancesPage = () => {
                     x{Number(dashboard.multiplicador_av).toFixed(2)}
                   </span>
                 </div>
-                {dashboard.escenario_comisiones === "ELITE" && (
-                  <p className="text-[11px] font-medium text-yellow-600 mt-1 uppercase tracking-wider">
-                    ★ Regla Élite Aplicada
-                  </p>
-                )}
               </div>
             </div>
 

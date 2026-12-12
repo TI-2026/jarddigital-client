@@ -25,7 +25,7 @@ interface Props {
 /**
  * Calcula el valor visual por defecto para una celda sin registro en BD:
  * - TODOS los días (incluyendo domingos) → false (no asistió por defecto)
- * - RRHH debe marcar explícitamente "Asistió" para reducir el descuento
+ * - RRHH debe marcar explícitamente "Asistió" para que ese día se incluya en el sueldo
  */
 function getValorPorDefecto(): boolean | null {
   // Por defecto, cualquier día sin marcar se considera "Falta" (false)
@@ -91,7 +91,39 @@ export function AttendanceDailyTable({ filters, onFiltersChange }: Props) {
     );
   }, [users]);
 
-  const asistenciasDelDia = asistencias.filter((a) => a.fecha === selectedDate);
+  const ultimoDia = new Date(filters.anio, filters.mes, 0).getDate();
+  const prefijoMes = `${filters.anio}-${String(filters.mes).padStart(2, "0")}`;
+  const fechaMinima = `${prefijoMes}-01`;
+  const fechaMaxima = `${prefijoMes}-${ultimoDia}`;
+  const fechaValida = selectedDate >= fechaMinima && selectedDate <= fechaMaxima;
+  const asistenciasDelDia = new Map(
+    asistencias.filter((a) => a.fecha === selectedDate).map((a) => [a.id_usuario, a]),
+  );
+  const puedeRegistrarAsistencia = (colaborador: (typeof users)[number]) => {
+    const perfil = colaborador.perfil_laboral;
+    return (!perfil?.fecha_inicio_contrato || perfil.fecha_inicio_contrato <= selectedDate) &&
+      (!perfil?.fecha_cese || perfil.fecha_cese >= selectedDate);
+  };
+  const colaboradoresDelDia = groupedUsers.map((grupo) => ({
+    id_sucursal: grupo.id_sucursal,
+    usuarios: grupo.users.filter(puedeRegistrarAsistencia),
+  }));
+  const totalElegibles = colaboradoresDelDia.reduce(
+    (total, grupo) => total + (grupo.id_sucursal ? grupo.usuarios.length : 0), 0,
+  );
+  const sinSede = colaboradoresDelDia.find((grupo) => grupo.id_sucursal === 0)?.usuarios.length ?? 0;
+  const marcasPendientes = colaboradoresDelDia
+    .filter((grupo) => grupo.id_sucursal !== 0)
+    .map((grupo) => ({
+      id_sucursal: grupo.id_sucursal,
+      asistencias: grupo.usuarios
+        .filter((asesor) => asistenciasDelDia.get(asesor.id)?.asistio !== true)
+        .map((asesor) => ({ id_usuario: asesor.id, fecha: selectedDate, asistio: true })),
+    }))
+    .filter((grupo) => grupo.asistencias.length > 0);
+
+  const guardando = multiSaveMutation.isPending;
+  const todosAsistieron = totalElegibles > 0 && marcasPendientes.length === 0;
 
   const handleToggle = (
     userId: number,
@@ -99,7 +131,7 @@ export function AttendanceDailyTable({ filters, onFiltersChange }: Props) {
     newValue: boolean | null,
     currentDBValue: boolean | null,
   ) => {
-    if (isDueno) return;
+    if (isDueno || guardando || !fechaValida) return;
     if (newValue === currentDBValue) return;
     if (sucursalId === 0) {
       toast.error("El colaborador no tiene sede asignada. No se puede guardar su asistencia.");
@@ -166,19 +198,39 @@ export function AttendanceDailyTable({ filters, onFiltersChange }: Props) {
           <input
             type="date"
             value={selectedDate}
-            min={`${filters.anio}-${String(filters.mes).padStart(2, "0")}-01`}
-            max={`${filters.anio}-${String(filters.mes).padStart(2, "0")}-31`}
+            min={fechaMinima}
+            max={fechaMaxima}
             onChange={(e) => setSelectedDate(e.target.value)}
             className="h-8 px-3 bg-background border border-border rounded-lg text-[12px] font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary/30 hover:border-primary/40 transition-colors cursor-pointer"
           />
         </div>
       </div>
 
+      {!isDueno && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-border px-6 py-2.5">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={fechaValida && todosAsistieron}
+              disabled={guardando || !fechaValida || marcasPendientes.length === 0}
+              onChange={(event) => {
+                if (event.target.checked) multiSaveMutation.mutate(marcasPendientes);
+              }}
+            />
+            Marcar «Asistió» al personal visible del día
+          </label>
+          {guardando && <span role="status" className="text-xs text-muted-foreground">Guardando…</span>}
+          {fechaValida && sinSede > 0 && (
+            <span className="text-xs text-muted-foreground">{sinSede} colaborador(es) sin sede quedan fuera de la marcación.</span>
+          )}
+        </div>
+      )}
+
       {/* ─── Tabla ─── */}
       <div className="h-[calc(100%-57px)] overflow-auto p-4 md:p-6 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full pb-32">
         {groupedUsers.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-muted-foreground text-[13px]">
-            No hay colaboradores activos que coincidan con los filtros
+            No hay colaboradores en este período que coincidan con los filtros
             aplicados.
           </div>
         ) : (
@@ -216,9 +268,7 @@ export function AttendanceDailyTable({ filters, onFiltersChange }: Props) {
                     </tr>
 
                     {group.users.map((u) => {
-                      const recordDB = asistenciasDelDia.find(
-                        (a) => a.id_usuario === u.id,
-                      );
+                      const recordDB = asistenciasDelDia.get(u.id);
                       const currentDBValue = recordDB ? recordDB.asistio : null;
                       
                       // Si no hay registro en BD: usamos valor por defecto
@@ -259,7 +309,7 @@ export function AttendanceDailyTable({ filters, onFiltersChange }: Props) {
                                   </span>
                                 ) : status === false ? (
                                   <span className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold bg-rose-500/10 text-rose-600 border border-rose-500/20">
-                                    <XCircle size={13} /> Falta
+                                    <XCircle size={13} /> No asistió
                                   </span>
                                 ) : (
                                   <span className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-medium bg-muted text-muted-foreground border border-border">
@@ -271,6 +321,8 @@ export function AttendanceDailyTable({ filters, onFiltersChange }: Props) {
                               <div className="flex items-center justify-center gap-2">
                                 <button
                                   type="button"
+                                  disabled={guardando || !fechaValida || !puedeRegistrarAsistencia(u)}
+                                  title={!puedeRegistrarAsistencia(u) ? "Fecha fuera del vínculo laboral" : undefined}
                                   onClick={() =>
                                     handleToggle(
                                       u.id,
@@ -291,6 +343,7 @@ export function AttendanceDailyTable({ filters, onFiltersChange }: Props) {
 
                                 <button
                                   type="button"
+                                  disabled={guardando || !fechaValida}
                                   onClick={() =>
                                     handleToggle(
                                       u.id,
@@ -306,11 +359,12 @@ export function AttendanceDailyTable({ filters, onFiltersChange }: Props) {
                                       : "bg-transparent border-border text-muted-foreground hover:bg-muted hover:border-rose-500/30 hover:text-rose-600",
                                   )}
                                 >
-                                  <XCircle size={13} /> Falta
+                                  <XCircle size={13} /> No asistió
                                 </button>
 
                                 <button
                                   type="button"
+                                  disabled={guardando || !fechaValida}
                                   onClick={() =>
                                     handleToggle(
                                       u.id,
