@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { LineChart as LineChartIcon, Search } from "lucide-react";
 import {
@@ -16,6 +16,9 @@ const mesesLargos = ["enero", "febrero", "marzo", "abril", "mayo", "junio",
 const control = "h-10 min-w-0 rounded-lg border border-border bg-background px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary";
 const acento = "#06c9df";
 
+type DetallePropio = "pendientes" | "r1_impagos";
+type VentaDetalle = { id: number; codigo_sot: string | null; fecha: string; estado: string | null };
+
 type EstadoAsesor = "activos" | "inactivos" | "todos";
 type Grupo = {
   id: number;
@@ -25,7 +28,7 @@ type Grupo = {
   nombre_modalidad: string;
   grupo: number;
 };
-type Asesor = { id: number; nombre: string; canal: string; ventas: number[]; pagadas: number[]; evaluables: number[]; pagadosEvaluables: number[]; corte: number[] };
+type Asesor = { id: number; nombre: string; canal: string; fechaIngreso?: string | null; ventas: number[]; pagadas: number[]; evaluables: number[]; pagadosEvaluables: number[]; corte: number[] };
 
 const formatoPorcentaje = new Intl.NumberFormat("es-PE", {
   style: "percent", maximumFractionDigits: 1,
@@ -79,7 +82,11 @@ function evaluarPermanencia(
     : produccion === "amarillo" ? "Cerca de la meta al corte"
     : "Cumple ambos indicadores";
   const r1Provisional = pendientes > 0 && (r1 === "verde" || r1 === "rojo");
-  return { produccion, r1, motivoProduccion, motivoR1, conclusion, r1Provisional };
+  return { produccion, r1, motivoProduccion, motivoR1, conclusion, r1Provisional, impagas, pendientes, limiteR1 };
+}
+
+function calcularMetaAlCorte(metaMensual: number, diasMes: number, diaCorte: number, diaIngreso: number) {
+  return Math.ceil(metaMensual * Math.max(0, diaCorte - diaIngreso + 1) / diasMes);
 }
 
 function Filtro({ label, children }: { label: string; children: ReactNode }) {
@@ -88,7 +95,8 @@ function Filtro({ label, children }: { label: string; children: ReactNode }) {
 
 export const EvolucionMensualAsesores = () => {
   const { user } = useAuth();
-  const mostrarOrigen = user?.rol?.codigo !== "SUPERVISOR" && user?.rol?.codigo !== "ASESOR";
+  const vistaPersonal = user?.rol?.codigo === "ASESOR";
+  const mostrarOrigen = user?.rol?.codigo !== "SUPERVISOR" && !vistaPersonal;
   const [anioActual, mesActual, diaActual] = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date()).split("-").map(Number);
@@ -103,6 +111,21 @@ export const EvolucionMensualAsesores = () => {
   const [orden, setOrden] = useState("ultimo");
   const [seleccion, setSeleccion] = useState<number[]>([]);
   const [comparar, setComparar] = useState(false);
+  const [detalle, setDetalle] = useState<DetallePropio | null>(null);
+  const dialogo = useRef<HTMLDialogElement>(null);
+  const listaDetalle = useQuery({
+    queryKey: ["mi-evolucion-detalle", user?.id, detalle],
+    enabled: vistaPersonal && Boolean(detalle),
+    queryFn: async () => (await api.get<VentaDetalle[]>("/analytics/barras-rendimiento/", {
+      params: { detalle },
+    })).data,
+  });
+
+  function abrirDetalle(tipo: DetallePropio) {
+    setDetalle(tipo);
+    dialogo.current?.showModal();
+  }
+
   const mostrarR1 = estado === "ATENDIDO";
   const abierto = anio === anioActual;
   const ultimoMes = abierto ? mesActual : 12;
@@ -121,7 +144,9 @@ export const EvolucionMensualAsesores = () => {
   const canales = new Map(gruposSede.map((item) => [item.id_modalidad, item.nombre_modalidad]));
   const gruposCanal = gruposSede.filter((item) => !canal || String(item.id_modalidad) === canal);
   const params = {
-    anio, estado_sot: estado, filtro_activo: activos,
+    anio, estado_sot: estado,
+    filtro_activo: vistaPersonal ? "todos" as const : activos,
+    id_asesor: vistaPersonal ? user?.id : undefined,
     id_sucursal: mostrarOrigen && sede ? Number(sede) : undefined,
     id_modalidad: mostrarOrigen && canal ? Number(canal) : undefined,
     id_grupo: mostrarOrigen && grupo ? Number(grupo) : undefined,
@@ -132,28 +157,39 @@ export const EvolucionMensualAsesores = () => {
     { ...params, anio: anioActual - 1 }, abierto && mesActual === 1,
   );
 
-  const asesores = new Map<number, Asesor>();
-  for (const fila of reporte.data ?? []) {
-    const nombreCanal = canales.get(Number(canal)) ?? fila.sede_modalidad;
-    const asesor = asesores.get(fila.asesor_id) ?? {
-      id: fila.asesor_id, nombre: fila.asesor_nombre,
-      canal: /CAMPO/i.test(nombreCanal) ? "CAMPO" : /CALL/i.test(nombreCanal) ? "CALL" : "—",
-      ventas: Array<number>(12).fill(0), pagadas: Array<number>(12).fill(0),
-      evaluables: Array<number>(12).fill(0), pagadosEvaluables: Array<number>(12).fill(0),
-      corte: Array<number>(12).fill(0),
-    };
-    if (fila.num_mes) {
-      const indice = fila.num_mes - 1;
-      asesor.ventas[indice] += abierto && fila.num_mes === mesActual
-        ? fila.total_al_corte ?? fila.total_ventas : fila.total_ventas;
-      asesor.pagadas[indice] += abierto && fila.num_mes === mesActual
-        ? fila.pagadas_al_corte ?? 0 : fila.total_pagadas;
-      asesor.evaluables[indice] += fila.r1_evaluables ?? 0;
-      asesor.pagadosEvaluables[indice] += fila.r1_pagados_evaluables ?? 0;
-      asesor.corte[indice] += fila.total_al_corte ?? 0;
+  const paramsAvance = { ...params, anio: anioActual, estado_sot: "ATENDIDO" as const, dia_corte: diaActual };
+  const avance = useEvolucionMensual(paramsAvance, vistaPersonal);
+  const avanceDiciembre = useEvolucionMensual(
+    { ...paramsAvance, anio: anioActual - 1 }, vistaPersonal && mesActual === 1,
+  );
+
+  function agruparAsesores(datos: typeof reporte.data, mesEnCurso: boolean) {
+    const asesores = new Map<number, Asesor>();
+    for (const fila of datos ?? []) {
+      if (vistaPersonal && fila.asesor_id !== user?.id) continue;
+      const nombreCanal = canales.get(Number(canal)) ?? fila.sede_modalidad;
+      const asesor = asesores.get(fila.asesor_id) ?? {
+        id: fila.asesor_id, nombre: fila.asesor_nombre, fechaIngreso: fila.fecha_inicio_contrato,
+        canal: /CAMPO/i.test(nombreCanal) ? "CAMPO" : /CALL/i.test(nombreCanal) ? "CALL" : "—",
+        ventas: Array<number>(12).fill(0), pagadas: Array<number>(12).fill(0),
+        evaluables: Array<number>(12).fill(0), pagadosEvaluables: Array<number>(12).fill(0),
+        corte: Array<number>(12).fill(0),
+      };
+      if (fila.num_mes) {
+        const indice = fila.num_mes - 1;
+        asesor.ventas[indice] += mesEnCurso && fila.num_mes === mesActual
+          ? fila.total_al_corte ?? fila.total_ventas : fila.total_ventas;
+        asesor.pagadas[indice] += mesEnCurso && fila.num_mes === mesActual
+          ? fila.pagadas_al_corte ?? 0 : fila.total_pagadas;
+        asesor.evaluables[indice] += fila.r1_evaluables ?? 0;
+        asesor.pagadosEvaluables[indice] += fila.r1_pagados_evaluables ?? 0;
+        asesor.corte[indice] += fila.total_al_corte ?? 0;
+      }
+      asesores.set(asesor.id, asesor);
     }
-    asesores.set(asesor.id, asesor);
+    return asesores;
   }
+  const asesores = agruparAsesores(reporte.data, abierto);
   const total = (asesor: Asesor) => columnas.reduce((suma, mes) => suma + asesor.ventas[mes - 1], 0);
   const totalPagadas = (asesor: Asesor) => columnas.reduce((suma, mes) => suma + asesor.pagadas[mes - 1], 0);
   const filas = [...asesores.values()].filter((a) =>
@@ -167,9 +203,8 @@ export const EvolucionMensualAsesores = () => {
     ? seleccion.flatMap((id) => asesores.get(id) ?? [])
     : [filas.find((a) => a.id === seleccion[0]) ?? filas[0]].filter(Boolean);
   const maximo = Math.max(1, ...filas.flatMap((a) => columnas.map((mes) => a.ventas[mes - 1])));
-  const meta = (asesor: Asesor) => estado === "ATENDIDO"
-    ? ({ CALL: 6, CAMPO: 9 } as Record<string, number>)[asesor.canal]
-    : undefined;
+  const metasPorCanal: Record<string, number> = { CALL: 6, CAMPO: 9 };
+  const meta = (asesor: Asesor) => estado === "ATENDIDO" ? metasPorCanal[asesor.canal] : undefined;
   const escala = Math.max(4, ...visibles.flatMap((a) => [
     meta(a) ?? 0, ...columnas.map((mes) => a.ventas[mes - 1]),
   ]));
@@ -177,23 +212,51 @@ export const EvolucionMensualAsesores = () => {
     (mesActual !== 1 || (corteEnero.isSuccess && !corteEnero.isPlaceholderData));
 
   const diasMes = new Date(anioActual, mesActual, 0).getDate();
+  const mesIso = `${anioActual}-${String(mesActual).padStart(2, "0")}`;
+  const fechaCorte = `${mesIso}-${String(diaActual).padStart(2, "0")}`;
 
-  function indicadores(asesor: Asesor) {
-    const metaActual = meta(asesor);
-    if (!abierto || !metaActual || !puedeCompararCorte) return null;
+  function indicadores(asesor: Asesor, avanceActual = false) {
+    const metaActual = avanceActual ? metasPorCanal[asesor.canal] : meta(asesor);
+    const diciembre = avanceActual ? avanceDiciembre : corteEnero;
+    const datosActuales = avanceActual
+      ? avance.isSuccess && !avance.isPlaceholderData &&
+        (mesActual !== 1 || (diciembre.isSuccess && !diciembre.isPlaceholderData))
+      : abierto && puedeCompararCorte;
+    if (!datosActuales || !metaActual) return null;
+    if (asesor.fechaIngreso && asesor.fechaIngreso > fechaCorte) return null;
+    const diaIngreso = asesor.fechaIngreso?.startsWith(`${mesIso}-`)
+      ? Number(asesor.fechaIngreso.slice(8, 10))
+      : 1;
 
     const anterior = mesActual === 1
-      ? corteEnero.data?.find((fila) => fila.asesor_id === asesor.id && fila.num_mes === 12)
+      ? diciembre.data?.find((fila) => fila.asesor_id === asesor.id && fila.num_mes === 12)
       : {
         total_ventas: asesor.ventas[mesActual - 2],
         r1_evaluables: asesor.evaluables[mesActual - 2],
         r1_pagados_evaluables: asesor.pagadosEvaluables[mesActual - 2],
       };
-    return evaluarPermanencia(
-      asesor.ventas[mesActual - 1], Math.ceil(metaActual * diaActual / diasMes),
-      diaActual === diasMes, anterior?.total_ventas ?? 0, metaActual,
+    const mesAnterior = new Date(anioActual, mesActual - 1, 0);
+    const mesAnteriorIso = `${mesAnterior.getFullYear()}-${String(mesAnterior.getMonth() + 1).padStart(2, "0")}`;
+    const fechaFinAnterior = `${mesAnteriorIso}-${mesAnterior.getDate()}`;
+    const sinVinculoAnterior = Boolean(asesor.fechaIngreso && asesor.fechaIngreso > fechaFinAnterior);
+    const primerDiaAnterior = asesor.fechaIngreso?.startsWith(`${mesAnteriorIso}-`)
+      ? Number(asesor.fechaIngreso.slice(8, 10)) : 1;
+    const metaAnterior = calcularMetaAlCorte(metaActual, mesAnterior.getDate(), mesAnterior.getDate(), primerDiaAnterior);
+    const metaAlCorte = calcularMetaAlCorte(metaActual, diasMes, diaActual, diaIngreso);
+    const metaCierre = calcularMetaAlCorte(metaActual, diasMes, diasMes, diaIngreso);
+    const resultado = evaluarPermanencia(
+      asesor.ventas[mesActual - 1], metaAlCorte,
+      diaActual === diasMes, anterior?.total_ventas ?? 0, metaAnterior,
       anterior?.r1_evaluables ?? 0, anterior?.r1_pagados_evaluables ?? 0,
     );
+    if (sinVinculoAnterior) {
+      return {
+        ...resultado, diaIngreso, metaAlCorte, metaCierre, sinVinculoAnterior,
+        motivoR1: "Tu fecha de ingreso es posterior a ese mes.",
+        conclusion: resultado.produccion === "verde" ? "Producción al día" : "Revisar avance de producción",
+      };
+    }
+    return { ...resultado, diaIngreso, metaAlCorte, metaCierre, sinVinculoAnterior };
   }
 
   function seleccionar(id: number) {
@@ -204,14 +267,81 @@ export const EvolucionMensualAsesores = () => {
     });
   }
 
+  const asesorPersonal = vistaPersonal ? agruparAsesores(avance.data, true).get(user?.id ?? 0) : undefined;
+  const avancePersonal = asesorPersonal ? indicadores(asesorPersonal, true) : null;
+
   return (
     <section className="space-y-4 rounded-xl border border-border bg-card p-4 text-foreground xl:p-6">
       <div className="flex items-center gap-2">
         <LineChartIcon size={16} className="text-primary" aria-hidden="true" />
         <h3 className="text-[14px] font-semibold text-foreground">
-          Evolución mensual por asesor
+          {vistaPersonal ? "Mi evolución mensual" : "Evolución mensual por asesor"}
         </h3>
       </div>
+      {vistaPersonal && <>
+        {avancePersonal && asesorPersonal && <section className="space-y-3">
+          <h4 className="text-lg font-semibold">Qué atender esta semana</h4>
+          <p className="text-sm text-muted-foreground">Corte al {diaActual} de {mesesLargos[mesActual - 1]}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <article className="space-y-2 rounded-xl border border-border p-4">
+              <h5 className="font-semibold">Mis instalaciones de {mesesLargos[mesActual - 1]}</h5>
+              <p className={`text-2xl font-bold ${estilosIndicador[avancePersonal.produccion]}`}>
+                {asesorPersonal.ventas[mesActual - 1]} de {avancePersonal.metaAlCorte} al corte
+              </p>
+              <p className="text-sm">Meta de cierre: {avancePersonal.metaCierre}
+                {avancePersonal.diaIngreso > 1 && ` · Desde tu ingreso el día ${avancePersonal.diaIngreso}`}
+              </p>
+              <button type="button" className="text-sm font-semibold text-primary hover:underline"
+                onClick={() => abrirDetalle("pendientes")}>Revisa tus ventas pendientes de instalación</button>
+            </article>
+            <article className="space-y-2 rounded-xl border border-border p-4">
+              <h5 className="font-semibold">Primer recibo de {mesesLargos[(mesActual + 10) % 12]} (R1)</h5>
+              <p className={`rounded p-2 text-sm ${avancePersonal.sinVinculoAnterior ? "" : estilosIndicador[avancePersonal.r1]}`}>
+                {avancePersonal.motivoR1}
+              </p>
+              {avancePersonal.r1Provisional && <p className="text-xs text-muted-foreground">Resultado provisional</p>}
+              {avancePersonal.impagas > 0 && !avancePersonal.sinVinculoAnterior &&
+                <button type="button" className="text-sm font-semibold text-primary hover:underline"
+                  onClick={() => abrirDetalle("r1_impagos")}>Ver recibos impagos para seguimiento</button>}
+            </article>
+          </div>
+          <details className="rounded-lg border border-border p-3 text-sm">
+            <summary className="cursor-pointer font-semibold">¿Cómo se calcula?</summary>
+            <p className="mt-2 text-muted-foreground">
+              La cuota mensual se prorratea por los días calendario desde tu ingreso.
+              Cada R1 se evalúa al cumplir 25 días de instalación. El límite de impagos
+              es 15 % si alcanzaste la meta del mes y 0 % si quedaste por debajo.
+            </p>
+          </details>
+        </section>}
+        {avance.isPending && <p role="status" className="text-sm">Cargando tu avance actual…</p>}
+        {avance.isError && <p role="alert" className="text-sm">No se pudo cargar tu avance actual.</p>}
+        <h4 className="text-lg font-semibold">Mi historial</h4>
+        <dialog ref={dialogo} onClose={() => setDetalle(null)} aria-labelledby="mi-evolucion-detalle"
+          className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-md border-l border-border bg-card p-5 text-foreground backdrop:bg-black/50">
+          <div className="mb-4 flex items-start justify-between gap-3">
+            <h4 id="mi-evolucion-detalle" className="font-semibold">
+              {detalle === "pendientes" ? "Ventas pendientes de instalación" : "Primeros recibos impagos"}
+            </h4>
+            <form method="dialog"><button className="rounded border border-border px-3 py-1 text-sm">Cerrar</button></form>
+          </div>
+          {listaDetalle.isPending && <p role="status">Cargando registros…</p>}
+          {listaDetalle.isError && <p role="alert">No se pudo cargar el detalle.</p>}
+          {listaDetalle.isSuccess && (listaDetalle.data.length ? (
+            <ul className="divide-y divide-border">
+              {listaDetalle.data.map((venta) => (
+                <li key={venta.id} className="py-3 text-sm">
+                  <p className="font-semibold">{venta.codigo_sot ? `SOT ${venta.codigo_sot}` : `Venta #${venta.id}`}</p>
+                  <p className="text-muted-foreground">
+                    {detalle === "pendientes" ? "Registro" : "Instalación"}: {venta.fecha.slice(0, 10)}
+                    {detalle === "pendientes" && ` · ${venta.estado ?? "Pendiente"}`}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : <p>Sin registros pendientes.</p>)}
+        </dialog>
+      </>}
       <div className="grid grid-cols-2 gap-3 rounded-xl border border-border p-3 md:grid-cols-4 xl:grid-cols-7">
         <Filtro label="Año">
           <select className={control} value={anio} onChange={(e) => setAnio(Number(e.target.value))}>
@@ -256,13 +386,14 @@ export const EvolucionMensualAsesores = () => {
             {ESTADO_SOT_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
         </Filtro>
-        <Filtro label="Asesores">
+        {!vistaPersonal && <Filtro label="Asesores">
           <select className={control} value={activos} onChange={(e) => setActivos(e.target.value as EstadoAsesor)}>
             <option value="activos">Activos</option><option value="inactivos">Inactivos</option><option value="todos">Todos</option>
           </select>
-        </Filtro>
+        </Filtro>}
       </div>
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-3">
+        {!vistaPersonal && <>
         <div className="relative w-full sm:w-60">
           <Search size={16} className="pointer-events-none absolute left-3 top-3 text-muted-foreground" />
           <input aria-label="Buscar asesor" className={`${control} w-full pl-9`} placeholder="Buscar asesor"
@@ -278,14 +409,15 @@ export const EvolucionMensualAsesores = () => {
           {comparar ? "Terminar comparación" : "Comparar asesores"}
         </button>
         {comparar && <span className="text-sm text-muted-foreground">Selecciona hasta 3 ({visibles.length}/3)</span>}
+        </>}
         {abierto && <span className="text-sm capitalize">{mesesLargos[mesActual - 1]} al día {diaActual}</span>}
       </div>
       {opciones.isError && <p role="alert">No se pudieron cargar las sedes y grupos.</p>}
       {reporte.isError ? <p role="alert">No se pudo cargar la producción mensual.</p>
         : reporte.isPending ? <p role="status">Cargando producción mensual…</p>
-        : !filas.length ? <p className="py-8 text-center text-muted-foreground">Sin asesores para estos filtros.</p>
-        : <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" aria-busy={reporte.isFetching}>
-          <div className="min-w-0 rounded-xl border border-border p-3">
+        : !filas.length ? <p className="py-8 text-center text-muted-foreground">{vistaPersonal ? "Sin datos para estos filtros." : "Sin asesores para estos filtros."}</p>
+        : <div className={vistaPersonal ? "grid gap-4" : "grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"} aria-busy={reporte.isFetching}>
+          {!vistaPersonal && <div className="min-w-0 rounded-xl border border-border p-3">
             <h3 className="mb-3 text-lg font-semibold">Producción del equipo</h3>
             <div className="max-h-[32rem] overflow-auto">
               <table className="w-full text-sm">
@@ -314,11 +446,16 @@ export const EvolucionMensualAsesores = () => {
                       <td className="px-2 py-2 text-xs">{asesor.canal}</td>
                       {columnas.map((mes) => {
                         const valor = asesor.ventas[mes - 1];
+                        const dias = new Date(anio, mes, 0).getDate();
+                        const prefijo = `${anio}-${String(mes).padStart(2, "0")}`;
+                        const inicio = asesor.fechaIngreso?.startsWith(`${prefijo}-`)
+                          ? Number(asesor.fechaIngreso.slice(8, 10)) : 1;
+                        const vinculo = !asesor.fechaIngreso || asesor.fechaIngreso <= `${prefijo}-${dias}`;
                         const color = abierto && mes === mesActual
                           ? indicador?.produccion
-                          : metaAsesor && !reporte.isPlaceholderData
+                          : metaAsesor && vinculo && !reporte.isPlaceholderData
                             ? evaluarR1(
-                              valor, metaAsesor, asesor.evaluables[mes - 1], asesor.pagadosEvaluables[mes - 1],
+                              valor, calcularMetaAlCorte(metaAsesor, dias, dias, inicio), asesor.evaluables[mes - 1], asesor.pagadosEvaluables[mes - 1],
                             ).r1
                             : undefined;
                         return <td key={mes} className={`px-2 py-2 text-center tabular-nums ${color ? estilosIndicador[color] : ""}`}
@@ -339,7 +476,7 @@ export const EvolucionMensualAsesores = () => {
                 </tbody>
               </table>
             </div>
-          </div>
+          </div>}
           <div className="grid min-w-0 gap-3">
             {visibles.map((asesor) => {
               const indicador = indicadores(asesor);
@@ -372,13 +509,17 @@ export const EvolucionMensualAsesores = () => {
                     </dd>}
                   </div>
                   {abierto && <div className="rounded-lg border border-border p-2">
-                    <dt className="text-xs">Vs. {mesesLargos[(mesActual + 10) % 12]} al día {diaActual}</dt>
+                    <dt className="text-xs">{vistaPersonal ? "Frente a" : "Vs."} {mesesLargos[(mesActual + 10) % 12]} al día {diaActual}</dt>
                     <dd className="text-xl font-bold text-cyan-500">
-                      {puedeCompararCorte ? `${variacion > 0 ? "+" : ""}${variacion}` : "—"}
+                      {puedeCompararCorte && !indicador?.sinVinculoAnterior
+                        ? vistaPersonal
+                          ? variacion === 0 ? "Mismo avance" : `${Math.abs(variacion)} ${Math.abs(variacion) === 1 ? "venta" : "ventas"} ${variacion > 0 ? "más" : "menos"}`
+                          : `${variacion > 0 ? "+" : ""}${variacion}`
+                        : "—"}
                     </dd>
                   </div>}
                 </dl>
-                {indicador && <div className="mb-4 rounded-lg border border-border p-3 text-sm">
+                {!vistaPersonal && indicador && <div className="mb-4 rounded-lg border border-border p-3 text-sm">
                   <h4 className="font-semibold">{indicador.conclusion}
                     {indicador.r1Provisional && <span className="ml-2 text-xs font-normal text-muted-foreground">
                       R1 provisional
@@ -388,6 +529,9 @@ export const EvolucionMensualAsesores = () => {
                     <div className={`rounded p-2 ${estilosIndicador[indicador.produccion]}`}>
                       <p className="font-medium">Producción de {mesesLargos[mesActual - 1]}</p>
                       <p>{indicador.motivoProduccion}</p>
+                      {indicador.diaIngreso > 1 && <p className="text-xs">
+                        Meta calculada desde su ingreso el día {indicador.diaIngreso}
+                      </p>}
                     </div>
                     <div className={`rounded p-2 ${estilosIndicador[indicador.r1]}`}>
                       <p className="font-medium">R1 de {mesesLargos[(mesActual + 10) % 12]}</p>

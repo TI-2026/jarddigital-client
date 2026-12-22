@@ -1,3 +1,4 @@
+import { EvolucionMensualAsesores } from "@/features/analytics/components/EvolucionMensualAsesores";
 import {
   Bar,
   BarChart,
@@ -45,7 +46,7 @@ export const ResumenAsesorMensual = () => {
     );
   }
 
-  if (!data) return null;
+  if (!data) return <EvolucionMensualAsesores />;
 
   const nombreAsesor = data.asesor.trim().split(/\s+/)[0] || "asesor";
 
@@ -128,6 +129,8 @@ export const ResumenAsesorMensual = () => {
           </BarChart>
         </ResponsiveContainer>
       </div>
+
+      <EvolucionMensualAsesores />
 
       {data.top_productos.length > 0 && (
         <div className="rounded-xl border border-border bg-card p-4 shadow-sm hover:shadow-md hover:border-sky-400/30 transition-all duration-200">

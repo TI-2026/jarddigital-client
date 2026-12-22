@@ -42,6 +42,7 @@ export interface MatrizPivoteParams {
 // ENDPOINT 2 — Barras de Rendimiento (Gráficos 2 y 4)
 // ==========================================
 export interface FilaBarraRendimiento {
+  fecha_inicio_contrato?: string | null;
   asesor_activo?: boolean;
   asesor_id: number;
   asesor_nombre: string;
