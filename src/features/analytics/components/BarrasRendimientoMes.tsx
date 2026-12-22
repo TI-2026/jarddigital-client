@@ -94,11 +94,20 @@ export const BarrasRendimientoMes = () => {
   const dataChart = useMemo(() => {
     return dataFiltrada
       .filter((f) => f.total_ventas > 0)
+      .sort((a, b) => b.total_ventas - a.total_ventas)
       .map((f) => ({
         ...f,
+        etiquetaAsesor: f.asesor_activo === false ? `${f.asesor_nombre} (Inactivo)` : f.asesor_nombre,
         porcentaje: f.total_ventas > 0 ? Math.round((f.total_pagadas / f.total_ventas) * 100) : 0,
       }));
   }, [dataFiltrada]);
+
+  const gruposGrafico = [
+    { estado: "activos", color: "#3b82f6", filas: dataChart.filter((f) => f.asesor_activo !== false) },
+    { estado: "inactivos", color: "#d95757", filas: dataChart.filter((f) => f.asesor_activo === false) },
+  ].filter(({ filas }) => filas.length > 0);
+  const maxVentasGrafico = dataChart[0]?.total_ventas ?? 0;
+  const anchoNombres = dataChart.some((f) => f.asesor_activo === false) ? 205 : 150;
 
   // Asesores con cero ventas
   const dataCero = useMemo(() => {
@@ -106,9 +115,9 @@ export const BarrasRendimientoMes = () => {
   }, [dataFiltrada]);
 
   // Custom label para mostrar instaladas / pagadas al lado de cada barra
-  const renderBarLabel = (props: any) => {
+  const renderBarLabel = (props: any, filas: typeof dataChart) => {
     const { x, y, width, height, value, index } = props;
-    const item = dataChart[index] as any;
+    const item = filas[index];
     if (!item) return null;
     return (
       <text
@@ -243,45 +252,38 @@ export const BarrasRendimientoMes = () => {
           Sin ventas registradas para este mes.
         </div>
       ) : (
-        <ResponsiveContainer
-          width="100%"
-          height={Math.max(280, dataChart.length * 36)}
-        >
-          <BarChart
-            data={dataChart}
-            layout="vertical"
-            margin={{ left: 8, right: 72 }}
-          >
-            <CartesianGrid
-              strokeDasharray="3 3"
-              horizontal={false}
-              className="stroke-border"
-            />
-            <XAxis
-              type="number"
-              allowDecimals={false}
-              tick={{ fontSize: 11 }}
-            />
-            <YAxis
-              type="category"
-              dataKey="asesor_nombre"
-              width={150}
-              tick={{ fontSize: 11 }}
-              tickLine={false}
-            />
-            <Bar
-              dataKey="total_ventas"
-              fill="#3b82f6"
-              radius={[0, 4, 4, 0]}
-              barSize={18}
-            >
-              <LabelList
-                dataKey="total_ventas"
-                content={renderBarLabel}
-              />
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
+        <div>
+          {gruposGrafico.map(({ estado, color, filas }, index) => (
+            <div key={estado}>
+              {index > 0 && <div className="mb-1 border-t border-border" />}
+              {estado === "inactivos" && (
+                <p className="px-2 pt-2 text-xs font-semibold text-muted-foreground">Inactivos</p>
+              )}
+              <ResponsiveContainer width="100%" height={Math.max(96, filas.length * 36 + 28)}>
+                <BarChart data={filas} layout="vertical" margin={{ left: 8, right: 72 }}>
+                  <CartesianGrid strokeDasharray="3 3" horizontal={false} className="stroke-border" />
+                  <XAxis
+                    type="number"
+                    allowDecimals={false}
+                    domain={[0, maxVentasGrafico]}
+                    hide={index < gruposGrafico.length - 1}
+                    tick={{ fontSize: 11 }}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="etiquetaAsesor"
+                    width={anchoNombres}
+                    tick={{ fontSize: 11 }}
+                    tickLine={false}
+                  />
+                  <Bar dataKey="total_ventas" fill={color} radius={[0, 4, 4, 0]} barSize={18}>
+                    <LabelList dataKey="total_ventas" content={(props) => renderBarLabel(props, filas)} />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ))}
+        </div>
       )}
 
       {/* Footer de asesores con 0 ventas */}
@@ -297,7 +299,7 @@ export const BarrasRendimientoMes = () => {
                 key={i}
                 className="text-[11px] bg-muted/50 text-foreground/70 px-2 py-1 rounded-md border border-border"
               >
-                {f.asesor_nombre}
+                {f.asesor_nombre}{f.asesor_activo === false && " (Inactivo)"}
               </span>
             ))}
           </div>
