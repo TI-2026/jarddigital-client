@@ -1,448 +1,428 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { LineChart as LineChartIcon, Search } from "lucide-react";
 import {
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
+  Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine,
+  ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { LineChart as LineChartIcon, Loader2, X, ChevronDown } from "lucide-react";
-import { useEvolucionMensual } from "../hooks/useAnalytics";
-import { FiltrosGlobales } from "./FiltrosGlobales";
-import { FiltroSedeModalidad } from "./FiltroSedeModalidad";
-import type { EstadoSOT } from "../types/analytics.types";
-import { cn } from "@/lib/utils";
+import { api } from "@/api/axios";
 import { useAuth } from "@/features/auth/context/useAuth";
+import { useEvolucionMensual } from "../hooks/useAnalytics";
+import { ESTADO_SOT_OPTIONS, type EstadoSOT } from "../types/analytics.types";
 
-const MESES_CORTOS = [
-  "Ene",
-  "Feb",
-  "Mar",
-  "Abr",
-  "May",
-  "Jun",
-  "Jul",
-  "Ago",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dic",
-];
+const meses = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+const mesesLargos = ["enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const control = "h-10 min-w-0 rounded-lg border border-border bg-background px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary";
+const acento = "#06c9df";
 
-// Paleta cíclica para distinguir asesores en el gráfico de líneas
-const PALETA = [
-  "#6366f1",
-  "#22c55e",
-  "#f59e0b",
-  "#ef4444",
-  "#06b6d4",
-  "#a855f7",
-  "#ec4899",
-  "#84cc16",
-  "#0ea5e9",
-  "#f97316",
-];
+type EstadoAsesor = "activos" | "inactivos" | "todos";
+type Grupo = {
+  id: number;
+  id_sucursal: number;
+  nombre_sucursal: string;
+  id_modalidad: number;
+  nombre_modalidad: string;
+  grupo: number;
+};
+type Asesor = { id: number; nombre: string; canal: string; ventas: number[]; pagadas: number[]; evaluables: number[]; pagadosEvaluables: number[]; corte: number[] };
 
-const CustomTooltipEvolucion = ({
-  active,
-  payload,
-  label,
-  onAsesorClick,
-}: any) => {
-  if (active && payload && payload.length) {
-    // Ordenar de mayor a menor
-    const sorted = [...payload].sort((a, b) => (b.value as number) - (a.value as number));
+const formatoPorcentaje = new Intl.NumberFormat("es-PE", {
+  style: "percent", maximumFractionDigits: 1,
+});
 
-    return (
-      <div 
-        className="bg-card/95 backdrop-blur-md border border-border p-3 rounded-lg shadow-xl"
-        style={{ pointerEvents: 'auto' }}
-      >
-        <p className="text-[12px] font-bold text-foreground mb-3">{label}</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1">
-          {sorted.map((entry, index) => (
-            <button
-              key={index}
-              onClick={() => onAsesorClick(entry.dataKey)}
-              className="flex items-center gap-2 text-[11px] text-left hover:bg-muted p-1 rounded transition-colors w-full"
-            >
-              <div
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: entry.color }}
-              />
-              <span className="text-muted-foreground truncate max-w-[120px]" title={entry.dataKey}>
-                {entry.dataKey}
-              </span>
-              <span className="font-semibold text-foreground shrink-0 ml-auto">
-                {entry.value}
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-  }
-  return null;
+function resumenR1(pagadas: number, instaladas: number) {
+  const porcentaje = instaladas > 0 ? formatoPorcentaje.format(pagadas / instaladas) : "—";
+  return `R1: ${pagadas} · ${porcentaje}`;
+}
+
+type EstadoIndicador = "verde" | "amarillo" | "rojo";
+
+const estilosIndicador: Record<EstadoIndicador, string> = {
+  verde: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  amarillo: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+  rojo: "bg-red-500/15 text-red-700 dark:text-red-300",
 };
 
-/** Umbral de asesores para considerarse "muchos" y ajustar layout */
-export const UMBRAL_MUCHOS_ASESORES = 8;
+function evaluarR1(instaladas: number, metaMensual: number, evaluables: number, pagadas: number) {
+  const impagas = evaluables - pagadas;
+  const pendientes = instaladas - evaluables;
+  const limiteR1 = instaladas >= metaMensual ? 15 : 0;
+  const r1: EstadoIndicador = evaluables === 0 ? "amarillo"
+    : impagas * 100 > evaluables * limiteR1 ? "rojo" : "verde";
+  return { r1, impagas, pendientes, limiteR1 };
+}
 
-export const EvolucionMensualAsesores = ({
-  onMuchosAsesores,
-}: {
-  onMuchosAsesores?: (muchos: boolean) => void;
-}) => {
+function evaluarPermanencia(
+  instaladasActual: number, metaAlCorte: number, cierreMes: boolean,
+  instaladasAnterior: number, metaMensual: number, evaluables: number, pagadas: number,
+) {
+  const faltan = Math.max(0, metaAlCorte - instaladasActual);
+  const produccion: EstadoIndicador = faltan === 0 ? "verde" : faltan === 1 && !cierreMes ? "amarillo" : "rojo";
+  const { r1, impagas, pendientes, limiteR1 } = evaluarR1(
+    instaladasAnterior, metaMensual, evaluables, pagadas,
+  );
+  const motivoProduccion = `${instaladasActual} de ${metaAlCorte} al corte${faltan ? ` · faltan ${faltan}` : ""}`;
+  const detalleR1 = evaluables > 0
+    ? `${impagas} de ${evaluables} R1 impagos · ${formatoPorcentaje.format(impagas / evaluables)}`
+    : "Sin R1 evaluables";
+  const motivoR1 = [
+    detalleR1,
+    `Límite ${limiteR1} %`,
+    pendientes > 0 ? `${pendientes} por evaluar` : "",
+  ].filter(Boolean).join(" · ");
+  const conclusion = produccion === "rojo" && r1 === "rojo" ? "Revisión prioritaria de permanencia"
+    : produccion === "rojo" && r1 === "amarillo" ? "Recuperar producción y revisar R1 al cumplir el corte"
+    : produccion === "rojo" ? "Priorizar recuperación comercial"
+    : r1 === "rojo" ? "Priorizar seguimiento de pagos"
+    : r1 === "amarillo" ? "R1 pendiente de evaluación"
+    : produccion === "amarillo" ? "Cerca de la meta al corte"
+    : "Cumple ambos indicadores";
+  const r1Provisional = pendientes > 0 && (r1 === "verde" || r1 === "rojo");
+  return { produccion, r1, motivoProduccion, motivoR1, conclusion, r1Provisional };
+}
+
+function Filtro({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="grid min-w-0 gap-1.5 text-sm font-medium">{label}{children}</label>;
+}
+
+export const EvolucionMensualAsesores = () => {
   const { user } = useAuth();
-  const puedeVerFiltrosSede =
-    user?.rol?.codigo !== "SUPERVISOR" && user?.rol?.codigo !== "ASESOR";
+  const mostrarOrigen = user?.rol?.codigo !== "SUPERVISOR" && user?.rol?.codigo !== "ASESOR";
+  const [anioActual, mesActual, diaActual] = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date()).split("-").map(Number);
+  const [anio, setAnio] = useState(anioActual);
+  const [periodo, setPeriodo] = useState(3);
+  const [sede, setSede] = useState("");
+  const [canal, setCanal] = useState("");
+  const [grupo, setGrupo] = useState("");
+  const [estado, setEstado] = useState<EstadoSOT>("ATENDIDO");
+  const [activos, setActivos] = useState<EstadoAsesor>("activos");
+  const [busqueda, setBusqueda] = useState("");
+  const [orden, setOrden] = useState("ultimo");
+  const [seleccion, setSeleccion] = useState<number[]>([]);
+  const [comparar, setComparar] = useState(false);
+  const mostrarR1 = estado === "ATENDIDO";
+  const abierto = anio === anioActual;
+  const ultimoMes = abierto ? mesActual : 12;
+  const columnas = Array.from({ length: Math.min(periodo, ultimoMes) }, (_, i) =>
+    Math.max(1, ultimoMes - periodo + 1) + i,
+  );
 
-  const [anio, setAnio] = useState(new Date().getFullYear());
-  const [estadoSot, setEstadoSot] = useState<EstadoSOT>("ATENDIDO");
-  const [filtroSede, setFiltroSede] = useState("");
-  const [filtroAsesor, setFiltroAsesor] = useState("");
-  const [filtroActivo, setFiltroActivo] = useState<"activos" | "inactivos" | "todos">("activos");
-  const [asesorSeleccionadoPanel, setAsesorSeleccionadoPanel] = useState<string | null>(null);
-  const [pinnedMonth, setPinnedMonth] = useState<{
-    label: string;
-    payload: any[];
-  } | null>(null);
-
-  const { data, isLoading, isFetching } = useEvolucionMensual({
-    anio,
-    estado_sot: estadoSot,
-    filtro_activo: filtroActivo,
+  const opciones = useQuery({
+    queryKey: ["core", "grupos-rendimiento"],
+    enabled: mostrarOrigen,
+    queryFn: async () => (await api.get<Grupo[]>("/core/sucursales-modalidades/")).data,
   });
+  const grupos = opciones.data ?? [];
+  const gruposSede = grupos.filter((item) => !sede || String(item.id_sucursal) === sede);
+  const sedes = new Map(grupos.map((item) => [item.id_sucursal, item.nombre_sucursal]));
+  const canales = new Map(gruposSede.map((item) => [item.id_modalidad, item.nombre_modalidad]));
+  const gruposCanal = gruposSede.filter((item) => !canal || String(item.id_modalidad) === canal);
+  const params = {
+    anio, estado_sot: estado, filtro_activo: activos,
+    id_sucursal: mostrarOrigen && sede ? Number(sede) : undefined,
+    id_modalidad: mostrarOrigen && canal ? Number(canal) : undefined,
+    id_grupo: mostrarOrigen && grupo ? Number(grupo) : undefined,
+    dia_corte: abierto ? diaActual : undefined,
+  };
+  const reporte = useEvolucionMensual(params);
+  const corteEnero = useEvolucionMensual(
+    { ...params, anio: anioActual - 1 }, abierto && mesActual === 1,
+  );
 
-  // Extraer opciones únicas de sede_modalidad
-  const opcionesSede = useMemo(() => {
-    if (!data) return [];
-    return [...new Set(data.map((f) => f.sede_modalidad))].sort();
-  }, [data]);
-
-  // Si cambia la sede, resetear el filtro de asesor
-  useEffect(() => {
-    setFiltroAsesor("");
-    setAsesorSeleccionadoPanel(null);
-  }, [filtroSede]);
-
-  // Transformamos y filtramos los datos
-  const { seriePorMes, nombresAsesores, asesoresDisponiblesPorSede } = useMemo(() => {
-    if (!data) return { seriePorMes: [], nombresAsesores: [], asesoresDisponiblesPorSede: [] };
-
-    // 1. Filtrar por sede si hay filtro activo
-    const dataPorSede = filtroSede
-      ? data.filter((f) => f.sede_modalidad === filtroSede)
-      : data;
-
-    // Asesores disponibles en esta sede (para llenar el select)
-    const asesoresDisponibles = [...new Set(dataPorSede.map((f) => f.asesor_nombre))].sort();
-
-    // 2. Filtrar por asesor si hay filtro activo
-    const dataFinal = filtroAsesor
-      ? dataPorSede.filter((f) => f.asesor_nombre === filtroAsesor)
-      : dataPorSede;
-
-    const asesoresSet = new Set<string>();
-    const mapaMeses = new Map<number, Record<string, number | string | null>>();
-
-    for (let m = 1; m <= 12; m++) {
-      mapaMeses.set(m, { mes: MESES_CORTOS[m - 1] });
-    }
-
-    for (const fila of dataFinal) {
-      if (!fila.num_mes) continue;
-      asesoresSet.add(fila.asesor_nombre);
-      const filaMes = mapaMeses.get(fila.num_mes);
-      if (filaMes) filaMes[fila.asesor_nombre] = fila.total_ventas;
-    }
-
-    const serieResult = Array.from(mapaMeses.values());
-    
-    // Rellenar con 0 explícito para que el connectNulls dibuje la línea bajando a 0 si no hay ventas
-    for (const fila of serieResult) {
-      for (const asesor of asesoresSet) {
-        if (!(asesor in fila)) {
-          fila[asesor] = 0;
-        }
-      }
-    }
-
-    return {
-      seriePorMes: serieResult,
-      nombresAsesores: Array.from(asesoresSet),
-      asesoresDisponiblesPorSede: asesoresDisponibles,
+  const asesores = new Map<number, Asesor>();
+  for (const fila of reporte.data ?? []) {
+    const nombreCanal = canales.get(Number(canal)) ?? fila.sede_modalidad;
+    const asesor = asesores.get(fila.asesor_id) ?? {
+      id: fila.asesor_id, nombre: fila.asesor_nombre,
+      canal: /CAMPO/i.test(nombreCanal) ? "CAMPO" : /CALL/i.test(nombreCanal) ? "CALL" : "—",
+      ventas: Array<number>(12).fill(0), pagadas: Array<number>(12).fill(0),
+      evaluables: Array<number>(12).fill(0), pagadosEvaluables: Array<number>(12).fill(0),
+      corte: Array<number>(12).fill(0),
     };
-  }, [data, filtroSede, filtroAsesor]);
+    if (fila.num_mes) {
+      const indice = fila.num_mes - 1;
+      asesor.ventas[indice] += abierto && fila.num_mes === mesActual
+        ? fila.total_al_corte ?? fila.total_ventas : fila.total_ventas;
+      asesor.pagadas[indice] += abierto && fila.num_mes === mesActual
+        ? fila.pagadas_al_corte ?? 0 : fila.total_pagadas;
+      asesor.evaluables[indice] += fila.r1_evaluables ?? 0;
+      asesor.pagadosEvaluables[indice] += fila.r1_pagados_evaluables ?? 0;
+      asesor.corte[indice] += fila.total_al_corte ?? 0;
+    }
+    asesores.set(asesor.id, asesor);
+  }
+  const total = (asesor: Asesor) => columnas.reduce((suma, mes) => suma + asesor.ventas[mes - 1], 0);
+  const totalPagadas = (asesor: Asesor) => columnas.reduce((suma, mes) => suma + asesor.pagadas[mes - 1], 0);
+  const filas = [...asesores.values()].filter((a) =>
+    a.nombre.toLocaleLowerCase("es-PE").includes(busqueda.trim().toLocaleLowerCase("es-PE")),
+  ).sort((a, b) => {
+    const diferencia = orden === "total" ? total(b) - total(a)
+      : orden === "nombre" ? 0 : b.ventas[ultimoMes - 1] - a.ventas[ultimoMes - 1];
+    return diferencia || a.nombre.localeCompare(b.nombre, "es");
+  });
+  const visibles = comparar
+    ? seleccion.flatMap((id) => asesores.get(id) ?? [])
+    : [filas.find((a) => a.id === seleccion[0]) ?? filas[0]].filter(Boolean);
+  const maximo = Math.max(1, ...filas.flatMap((a) => columnas.map((mes) => a.ventas[mes - 1])));
+  const meta = (asesor: Asesor) => estado === "ATENDIDO"
+    ? ({ CALL: 6, CAMPO: 9 } as Record<string, number>)[asesor.canal]
+    : undefined;
+  const escala = Math.max(4, ...visibles.flatMap((a) => [
+    meta(a) ?? 0, ...columnas.map((mes) => a.ventas[mes - 1]),
+  ]));
+  const puedeCompararCorte = abierto && !reporte.isPlaceholderData &&
+    (mesActual !== 1 || (corteEnero.isSuccess && !corteEnero.isPlaceholderData));
 
-  const tieneMuchosAsesores = nombresAsesores.length > UMBRAL_MUCHOS_ASESORES;
+  const diasMes = new Date(anioActual, mesActual, 0).getDate();
 
-  // Notificar al padre (AnalyticsDashboardPage) para que ajuste el layout de la Fila 1
-  useEffect(() => {
-    onMuchosAsesores?.(tieneMuchosAsesores);
-  }, [tieneMuchosAsesores, onMuchosAsesores]);
+  function indicadores(asesor: Asesor) {
+    const metaActual = meta(asesor);
+    if (!abierto || !metaActual || !puedeCompararCorte) return null;
 
-  const height = tieneMuchosAsesores ? 480 : 380;
+    const anterior = mesActual === 1
+      ? corteEnero.data?.find((fila) => fila.asesor_id === asesor.id && fila.num_mes === 12)
+      : {
+        total_ventas: asesor.ventas[mesActual - 2],
+        r1_evaluables: asesor.evaluables[mesActual - 2],
+        r1_pagados_evaluables: asesor.pagadosEvaluables[mesActual - 2],
+      };
+    return evaluarPermanencia(
+      asesor.ventas[mesActual - 1], Math.ceil(metaActual * diaActual / diasMes),
+      diaActual === diasMes, anterior?.total_ventas ?? 0, metaActual,
+      anterior?.r1_evaluables ?? 0, anterior?.r1_pagados_evaluables ?? 0,
+    );
+  }
+
+  function seleccionar(id: number) {
+    setSeleccion((actual) => {
+      if (!comparar) return [id];
+      if (actual.includes(id)) return actual.filter((valor) => valor !== id);
+      return actual.length < 3 ? [...actual, id] : actual;
+    });
+  }
 
   return (
-    <div className="rounded-xl border border-border bg-card p-4 relative overflow-hidden flex flex-col">
-      <div className="flex items-center justify-between gap-3 flex-wrap mb-4 z-10">
-        <div className="flex items-center gap-2">
-          <LineChartIcon size={16} className="text-primary" />
-          <h3 className="text-[14px] font-semibold text-foreground">
-            Evolución Mensual por Asesor
-          </h3>
-          {isFetching && !isLoading && (
-            <Loader2 size={13} className="animate-spin text-muted-foreground" />
-          )}
+    <section className="space-y-4 rounded-xl border border-border bg-card p-4 text-foreground xl:p-6">
+      <div className="flex items-center gap-2">
+        <LineChartIcon size={16} className="text-primary" aria-hidden="true" />
+        <h3 className="text-[14px] font-semibold text-foreground">
+          Evolución mensual por asesor
+        </h3>
+      </div>
+      <div className="grid grid-cols-2 gap-3 rounded-xl border border-border p-3 md:grid-cols-4 xl:grid-cols-7">
+        <Filtro label="Año">
+          <select className={control} value={anio} onChange={(e) => setAnio(Number(e.target.value))}>
+            {Array.from({ length: anioActual - 2019 }, (_, i) => anioActual - i).map((valor) =>
+              <option key={valor} value={valor}>{valor}</option>)}
+          </select>
+        </Filtro>
+        <Filtro label="Período">
+          <select className={control} value={periodo} onChange={(e) => setPeriodo(Number(e.target.value))}>
+            <option value={3}>Últimos 3 meses</option><option value={6}>Últimos 6 meses</option>
+            <option value={12}>Todo el año</option>
+          </select>
+        </Filtro>
+        {mostrarOrigen && <>
+          <Filtro label="Sede">
+            <select className={control} value={sede} onChange={(e) => {
+              setSede(e.target.value); setCanal(""); setGrupo("");
+            }}>
+              <option value="">Todas</option>
+              {[...sedes].map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
+            </select>
+          </Filtro>
+          <Filtro label="Canal">
+            <select className={control} value={canal} onChange={(e) => {
+              setCanal(e.target.value); setGrupo("");
+            }}>
+              <option value="">Todos</option>
+              {[...canales].map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
+            </select>
+          </Filtro>
+          <Filtro label="Grupo">
+            <select className={control} value={grupo} onChange={(e) => setGrupo(e.target.value)}>
+              <option value="">Todos</option>
+              {gruposCanal.map((item) => <option key={item.id} value={item.id}>
+                {[!sede && item.nombre_sucursal, !canal && item.nombre_modalidad, `Grupo ${item.grupo}`].filter(Boolean).join(" · ")}
+              </option>)}
+            </select>
+          </Filtro>
+        </>}
+        <Filtro label="Estado de venta">
+          <select className={control} value={estado} onChange={(e) => setEstado(e.target.value as EstadoSOT)}>
+            {ESTADO_SOT_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </Filtro>
+        <Filtro label="Asesores">
+          <select className={control} value={activos} onChange={(e) => setActivos(e.target.value as EstadoAsesor)}>
+            <option value="activos">Activos</option><option value="inactivos">Inactivos</option><option value="todos">Todos</option>
+          </select>
+        </Filtro>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-3">
+        <div className="relative w-full sm:w-60">
+          <Search size={16} className="pointer-events-none absolute left-3 top-3 text-muted-foreground" />
+          <input aria-label="Buscar asesor" className={`${control} w-full pl-9`} placeholder="Buscar asesor"
+            value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <FiltroSedeModalidad
-            opcionesSede={puedeVerFiltrosSede ? opcionesSede : []}
-            filtroSede={filtroSede}
-            onFiltroSedeChange={setFiltroSede}
-          />
-          
-          {/* Filtro de Asesor (solo visible si se seleccionó una sede) */}
-          {filtroSede && (
-            <div className="relative">
-              <select
-                value={filtroAsesor}
-                onChange={(e) => {
-                  setFiltroAsesor(e.target.value);
-                  setAsesorSeleccionadoPanel(null); // cerrar panel si usa filtro global
-                }}
-                className="h-9 pl-3 pr-8 rounded-lg border border-border bg-background text-[13px] font-medium appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/30 max-w-[200px] truncate"
-              >
-                <option value="">Todos los asesores</option>
-                {asesoresDisponiblesPorSede.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                size={13}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
-              />
+        <select aria-label="Ordenar producción" className={control} value={orden} onChange={(e) => setOrden(e.target.value)}>
+          <option value="ultimo">{meses[ultimoMes - 1]} ↓</option><option value="total">Total ↓</option>
+          <option value="nombre">Nombre A–Z</option>
+        </select>
+        <button type="button" aria-pressed={comparar} disabled={!filas.length}
+          className="h-10 rounded-lg bg-cyan-400 px-4 text-sm font-semibold text-slate-950 disabled:opacity-50"
+          onClick={() => { setSeleccion(visibles.slice(0, 1).map((a) => a.id)); setComparar(!comparar); }}>
+          {comparar ? "Terminar comparación" : "Comparar asesores"}
+        </button>
+        {comparar && <span className="text-sm text-muted-foreground">Selecciona hasta 3 ({visibles.length}/3)</span>}
+        {abierto && <span className="text-sm capitalize">{mesesLargos[mesActual - 1]} al día {diaActual}</span>}
+      </div>
+      {opciones.isError && <p role="alert">No se pudieron cargar las sedes y grupos.</p>}
+      {reporte.isError ? <p role="alert">No se pudo cargar la producción mensual.</p>
+        : reporte.isPending ? <p role="status">Cargando producción mensual…</p>
+        : !filas.length ? <p className="py-8 text-center text-muted-foreground">Sin asesores para estos filtros.</p>
+        : <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" aria-busy={reporte.isFetching}>
+          <div className="min-w-0 rounded-xl border border-border p-3">
+            <h3 className="mb-3 text-lg font-semibold">Producción del equipo</h3>
+            <div className="max-h-[32rem] overflow-auto">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 z-10 bg-card">
+                  <tr className="border-b border-border">
+                    <th scope="col" className="px-3 py-2 text-left">Asesor</th>
+                    <th scope="col" className="px-2 py-2 text-left">Canal</th>
+                    {columnas.map((mes) => <th key={mes} scope="col" className="px-2 py-2">
+                      {meses[mes - 1]}{abierto && mes === mesActual ? "*" : ""}
+                    </th>)}
+                    <th scope="col" className="px-3 py-2">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filas.map((asesor) => {
+                    const indicador = indicadores(asesor);
+                    const metaAsesor = meta(asesor);
+                    const elegido = visibles.some((a) => a.id === asesor.id);
+                    return <tr key={asesor.id} className={`border-b border-border ${elegido ? "bg-cyan-500/15" : ""}`}>
+                      <th scope="row" className="px-3 py-2.5 text-left font-semibold">
+                        <button type="button" aria-pressed={elegido}
+                          disabled={comparar && visibles.length >= 3 && !elegido}
+                          onClick={() => seleccionar(asesor.id)}
+                          className="text-left hover:text-cyan-500 disabled:opacity-60">{asesor.nombre}</button>
+                      </th>
+                      <td className="px-2 py-2 text-xs">{asesor.canal}</td>
+                      {columnas.map((mes) => {
+                        const valor = asesor.ventas[mes - 1];
+                        const color = abierto && mes === mesActual
+                          ? indicador?.produccion
+                          : metaAsesor && !reporte.isPlaceholderData
+                            ? evaluarR1(
+                              valor, metaAsesor, asesor.evaluables[mes - 1], asesor.pagadosEvaluables[mes - 1],
+                            ).r1
+                            : undefined;
+                        return <td key={mes} className={`px-2 py-2 text-center tabular-nums ${color ? estilosIndicador[color] : ""}`}
+                          style={color ? undefined : { backgroundColor: `rgba(6, 182, 212, ${0.38 * valor / maximo})` }}>
+                            {valor}
+                            {mostrarR1 && <span className="block whitespace-nowrap text-xs text-muted-foreground">
+                              {resumenR1(asesor.pagadas[mes - 1], valor)}
+                            </span>}
+                          </td>;
+                      })}
+                      <td className="px-3 py-2 text-center font-bold tabular-nums">{total(asesor)}
+                        {mostrarR1 && <span className="block whitespace-nowrap text-xs font-normal text-muted-foreground">
+                          {resumenR1(totalPagadas(asesor), total(asesor))}
+                        </span>}
+                      </td>
+                    </tr>;
+                  })}
+                </tbody>
+              </table>
             </div>
-          )}
-
-          <FiltrosGlobales
-            anio={anio}
-            onAnioChange={setAnio}
-            estadoSot={estadoSot}
-            onEstadoSotChange={setEstadoSot}
-          />
-
-          {/* Segmented control: Activos / Inactivos / Todos */}
-          <div className="flex rounded-lg border border-border overflow-hidden text-[11px] font-medium">
-            {(["activos", "inactivos", "todos"] as const).map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                onClick={() => setFiltroActivo(opt)}
-                className={cn(
-                  "px-3 py-1.5 capitalize transition-colors",
-                  filtroActivo === opt
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground"
-                )}
-              >
-                {opt}
-              </button>
-            ))}
           </div>
-        </div>
-      </div>
-
-      <div className="flex-1 relative flex">
-        <div
-          className={cn(
-            "flex-1 transition-all duration-500 ease-in-out",
-            asesorSeleccionadoPanel ? "pr-[260px] xl:pr-[320px]" : "pr-0"
-          )}
-        >
-          {isLoading ? (
-            <div className="flex items-center justify-center h-[380px]">
-              <Loader2 size={20} className="animate-spin text-muted-foreground" />
-            </div>
-          ) : nombresAsesores.length === 0 ? (
-            <div className="flex items-center justify-center h-[380px] text-[13px] text-muted-foreground">
-              Sin datos para los filtros seleccionados.
-            </div>
-          ) : (
-            <ResponsiveContainer width="100%" height={height}>
-              <LineChart
-                data={seriePorMes}
-                margin={{ top: 5, right: 16, bottom: 5, left: 0 }}
-                onClick={(e: any) => {
-                  if (e && e.activePayload) {
-                    if (pinnedMonth?.label === e.activeLabel) {
-                      setPinnedMonth(null); // toggle off
-                    } else {
-                      setPinnedMonth({
-                        label: e.activeLabel,
-                        payload: e.activePayload,
-                      });
-                    }
-                  } else {
-                    setPinnedMonth(null);
-                  }
-                }}
-              >
-                <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-                <XAxis dataKey="mes" tick={{ fontSize: 11 }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                {!pinnedMonth && (
-                  <Tooltip
-                    content={<CustomTooltipEvolucion onAsesorClick={(asesor: string) => {
-                      if (!filtroAsesor) {
-                        setAsesorSeleccionadoPanel(asesor);
-                        setPinnedMonth(null);
-                      }
-                    }} />}
-                    cursor={{ strokeDasharray: '3 3' }}
-                  />
-                )}
-                <Legend
-                  wrapperStyle={{ fontSize: 11 }}
-                  layout="horizontal"
-                  onClick={(e) => {
-                    // Permitir click en la leyenda para mostrar panel si se desea
-                    if (e.dataKey && !filtroAsesor) {
-                      setAsesorSeleccionadoPanel(String(e.dataKey));
-                    }
-                  }}
-                />
-                {nombresAsesores.map((nombre, i) => {
-                  const isFaded = asesorSeleccionadoPanel && asesorSeleccionadoPanel !== nombre;
-                  const isHighlighted = asesorSeleccionadoPanel === nombre;
-                  return (
-                    <Line
-                      key={nombre}
-                      type="monotone"
-                      dataKey={nombre}
-                      stroke={PALETA[i % PALETA.length]}
-                      strokeWidth={isHighlighted ? 4 : 2}
-                      dot={{ r: isHighlighted ? 4 : 2.5 }}
-                      connectNulls
-                      opacity={isFaded ? 0.2 : 1}
-                      activeDot={{
-                        r: 6,
-                        cursor: "pointer",
-                        onClick: () => {
-                          if (!filtroAsesor) {
-                            setAsesorSeleccionadoPanel(nombre);
-                          }
-                        },
-                      }}
-                    />
-                  );
-                })}
-              </LineChart>
-            </ResponsiveContainer>
-          )}
-
-          {/* Overlay Absoluto para Pinned Month (Ventana Flotante Congelada) */}
-          {pinnedMonth && (
-            <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-background/30 backdrop-blur-[2px]">
-              <div className="relative max-w-[90%] max-h-[90%] overflow-y-auto custom-scrollbar shadow-2xl rounded-lg">
-                <button
-                  onClick={() => setPinnedMonth(null)}
-                  className="absolute top-2 right-2 p-1.5 bg-destructive/90 hover:bg-destructive rounded-full text-white transition-colors z-50 shadow-md"
-                >
-                  <X size={14} />
-                </button>
-                <CustomTooltipEvolucion
-                  active={true}
-                  payload={pinnedMonth.payload}
-                  label={`${pinnedMonth.label} (Fijado)`}
-                  onAsesorClick={(asesor: string) => {
-                    if (!filtroAsesor) {
-                      setAsesorSeleccionadoPanel(asesor);
-                      setPinnedMonth(null);
-                    }
-                  }}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Panel lateral en miniatura (absoluto a la derecha) */}
-        <div
-          className={cn(
-            "absolute top-0 right-0 h-full bg-card/95 backdrop-blur-sm border-l border-border shadow-xl transition-all duration-500 ease-in-out z-20 flex flex-col",
-            asesorSeleccionadoPanel
-              ? "translate-x-0 w-[260px] xl:w-[320px] opacity-100"
-              : "translate-x-full w-[260px] xl:w-[320px] opacity-0"
-          )}
-        >
-          {asesorSeleccionadoPanel && (
-            <div className="p-4 flex flex-col h-full">
-              <div className="flex items-start justify-between gap-2 mb-4">
-                <div>
-                  <h4 className="text-[14px] font-bold text-foreground leading-tight">
-                    {asesorSeleccionadoPanel}
-                  </h4>
-                  <p className="text-[12px] text-muted-foreground mt-0.5">
-                    Rendimiento Individual
-                  </p>
-                </div>
-                <button
-                  onClick={() => setAsesorSeleccionadoPanel(null)}
-                  className="p-1 rounded-md hover:bg-muted text-muted-foreground transition-colors"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div className="flex-1 min-h-[250px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={seriePorMes}
-                    margin={{ top: 5, right: 10, bottom: 5, left: -20 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" className="stroke-border" vertical={false} />
-                    <XAxis dataKey="mes" tick={{ fontSize: 10 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-                    <Tooltip
-                      contentStyle={{
-                        fontSize: 11,
-                        borderRadius: 8,
-                        border: "1px solid var(--border)",
-                        backgroundColor: "var(--card)",
-                      }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey={asesorSeleccionadoPanel}
-                      stroke="var(--primary)"
-                      strokeWidth={3}
-                      dot={{ r: 3, fill: "var(--primary)" }}
-                      activeDot={{ r: 5 }}
-                      connectNulls
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-              
-              {/* Resumen total abajo */}
-              <div className="mt-4 pt-4 border-t border-border">
-                <p className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">Total Acumulado</p>
-                <p className="text-2xl font-bold text-primary mt-1">
-                  {seriePorMes.reduce((acc, curr) => acc + ((curr[asesorSeleccionadoPanel] as number) || 0), 0)}
-                  <span className="text-sm font-medium text-muted-foreground ml-1">ventas</span>
+          <div className="grid min-w-0 gap-3">
+            {visibles.map((asesor) => {
+              const indicador = indicadores(asesor);
+              const corteAnterior = mesActual === 1
+                ? corteEnero.data?.find((fila) => fila.asesor_id === asesor.id && fila.num_mes === 12)?.total_al_corte ?? 0
+                : asesor.corte[mesActual - 2];
+              const variacion = asesor.ventas[ultimoMes - 1] - corteAnterior;
+              const metaAsesor = meta(asesor);
+              const barras = columnas.map((mes) => ({
+                mes: meses[mes - 1], cantidad: asesor.ventas[mes - 1],
+                abierto: abierto && mes === mesActual,
+              }));
+              return <article key={asesor.id} className="min-w-0 rounded-xl border border-border p-4">
+                <h3 className="text-lg font-bold">{asesor.nombre}</h3>
+                <p className="text-sm text-muted-foreground">
+                  Producción mensual · {ESTADO_SOT_OPTIONS.find((opcion) => opcion.value === estado)?.label}
                 </p>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+                <dl className="my-3 grid grid-cols-3 gap-2">
+                  <div className="rounded-lg border border-border p-2">
+                    <dt className="text-xs">Total del período</dt><dd className="text-xl font-bold">{total(asesor)}</dd>
+                    {mostrarR1 && <dd className="text-xs text-muted-foreground">
+                      {resumenR1(totalPagadas(asesor), total(asesor))}
+                    </dd>}
+                  </div>
+                  <div className="rounded-lg border border-border p-2">
+                    <dt className="text-xs capitalize">{mesesLargos[ultimoMes - 1]}</dt>
+                    <dd className="text-xl font-bold">{asesor.ventas[ultimoMes - 1]}</dd>
+                    {mostrarR1 && <dd className="text-xs text-muted-foreground">
+                      {resumenR1(asesor.pagadas[ultimoMes - 1], asesor.ventas[ultimoMes - 1])}
+                    </dd>}
+                  </div>
+                  {abierto && <div className="rounded-lg border border-border p-2">
+                    <dt className="text-xs">Vs. {mesesLargos[(mesActual + 10) % 12]} al día {diaActual}</dt>
+                    <dd className="text-xl font-bold text-cyan-500">
+                      {puedeCompararCorte ? `${variacion > 0 ? "+" : ""}${variacion}` : "—"}
+                    </dd>
+                  </div>}
+                </dl>
+                {indicador && <div className="mb-4 rounded-lg border border-border p-3 text-sm">
+                  <h4 className="font-semibold">{indicador.conclusion}
+                    {indicador.r1Provisional && <span className="ml-2 text-xs font-normal text-muted-foreground">
+                      R1 provisional
+                    </span>}
+                  </h4>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <div className={`rounded p-2 ${estilosIndicador[indicador.produccion]}`}>
+                      <p className="font-medium">Producción de {mesesLargos[mesActual - 1]}</p>
+                      <p>{indicador.motivoProduccion}</p>
+                    </div>
+                    <div className={`rounded p-2 ${estilosIndicador[indicador.r1]}`}>
+                      <p className="font-medium">R1 de {mesesLargos[(mesActual + 10) % 12]}</p>
+                      <p>{indicador.motivoR1}</p>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    R1 evaluable al cumplir 25 días desde la instalación. Límite de impagos: 15 % si alcanzó la meta anterior y 0 % si quedó por debajo.
+                  </p>
+                </div>}
+                <ResponsiveContainer width="100%" height={210}>
+                  <BarChart data={barras} margin={{ top: 20, right: 14, left: 0, bottom: 0 }}>
+                    <CartesianGrid vertical={false} stroke="var(--border)" />
+                    <XAxis dataKey="mes" tick={{ fontSize: 12 }} interval={0} />
+                    <YAxis width={32} allowDecimals={false} domain={[0, escala + 2]} tick={{ fontSize: 12 }} />
+                    <Tooltip cursor={false} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)" }} />
+                    {metaAsesor && <ReferenceLine y={metaAsesor} stroke="var(--muted-foreground)"
+                      strokeDasharray="4 3" label={{ value: `Meta: ${metaAsesor}`, position: "insideTopRight", fontSize: 11 }} />}
+                    <Bar name="Ventas" dataKey="cantidad" fill={acento} maxBarSize={66} isAnimationActive={false}>
+                      <LabelList dataKey="cantidad" position="top" fill="var(--foreground)" fontSize={12} />
+                      {barras.map((barra) => <Cell key={barra.mes} stroke={acento} strokeWidth={barra.abierto ? 2 : 0}
+                        fillOpacity={barra.abierto ? 0.22 : 1} />)}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </article>;
+            })}
+            {comparar && visibles.length === 0 && <p className="p-4 text-muted-foreground">Selecciona un asesor en la tabla.</p>}
+          </div>
+        </div>}
+      {mostrarR1 && <p className="text-xs text-muted-foreground">
+        R1 = primer recibo pagado. El porcentaje se calcula sobre las instalaciones del mismo mes.
+        Los pagos se muestran según el último registro del CRM.
+      </p>}
+      {abierto && <p className="text-xs text-muted-foreground">* Mes en curso. Corte al día {diaActual}.</p>}
+    </section>
   );
 };

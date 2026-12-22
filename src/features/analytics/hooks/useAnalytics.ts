@@ -47,10 +47,12 @@ export const useBarrasRendimientoMes = (params: BarrasRendimientoParams) => {
 // ==========================================
 export const useEvolucionMensual = (
   params: Omit<BarrasRendimientoParams, "mes">,
+  enabled = true,
 ) => {
   return useQuery({
     queryKey: ["analytics", "evolucion-mensual", params],
     queryFn: () => analyticsService.getBarrasRendimiento(params),
+    enabled,
     placeholderData: keepPreviousData,
     staleTime: 1000 * 60 * 2,
     meta: { onError: manejarError("evolución mensual") },

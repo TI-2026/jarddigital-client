@@ -47,10 +47,15 @@ export interface FilaBarraRendimiento {
   sede_modalidad: string;
   total_ventas: number;
   total_pagadas: number;
+  total_al_corte?: number;
+  pagadas_al_corte?: number;
+  r1_evaluables?: number;
+  r1_pagados_evaluables?: number;
   num_mes?: number; // solo presente en el modo "evolución" (Gráfico 4, sin mes fijo)
 }
 
 export interface BarrasRendimientoParams {
+  dia_corte?: number;
   id_sucursal?: number;
   id_modalidad?: number;
   id_grupo?: number;
