@@ -1,3 +1,4 @@
+import { JardDigitalLogo } from "@/components/JardDigitalLogo";
 import { useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import {
@@ -565,28 +566,16 @@ export const Sidebar = ({
       >
         <div
           className={cn(
-            "h-[64px] flex items-center border-b border-sidebar-border shrink-0 transition-all duration-300",
-            expanded ? "justify-between px-4" : "justify-center",
+            "relative flex h-[72px] shrink-0 items-center justify-center border-b border-sidebar-border transition-all duration-300",
           )}
         >
-          <div
-            className={cn(
-              "flex items-center gap-3 overflow-hidden transition-all duration-300",
-              !expanded && "hidden",
-            )}
-          >
-            <div className="w-[32px] h-[32px] rounded-lg bg-gradient-to-br from-primary to-blue-500 flex items-center justify-center font-serif font-bold text-[15px] text-primary-foreground shadow-sm shrink-0">
-              J
-            </div>
-            {expanded && (
-              <span className="text-[15px] font-bold text-sidebar-foreground truncate tracking-tight">
-                Jard Digital
-              </span>
-            )}
-          </div>
+          {expanded && <JardDigitalLogo />}
           <button
             type="button"
-            className="w-8 h-8 rounded-md border border-transparent bg-transparent hidden lg:flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors shrink-0"
+            className={cn(
+              "hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:flex",
+              expanded && "absolute right-2 top-1/2 -translate-y-1/2",
+            )}
             onClick={() => setExpanded(!expanded)}
           >
             <Menu size={16} />

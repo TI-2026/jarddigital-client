@@ -1,3 +1,4 @@
+import { JardDigitalLogo } from "@/components/JardDigitalLogo";
 import { useState } from "react";
 import { Navigate, Outlet } from "react-router-dom";
 import { Menu } from "lucide-react";
@@ -23,14 +24,7 @@ export const MainLayout = () => {
     <ChatRealtimeProvider>
       <div className="min-h-screen bg-background text-foreground font-sans transition-colors duration-300">
         <header className="lg:hidden h-[60px] bg-sidebar border-b border-sidebar-border flex items-center justify-between px-4 sticky top-0 z-30 shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary to-blue-500 flex items-center justify-center font-serif font-bold text-[14px] text-primary-foreground shadow-sm">
-              J
-            </div>
-            <span className="font-serif text-[15px] font-bold tracking-tight">
-              Jard Digital
-            </span>
-          </div>
+          <JardDigitalLogo />
           <MobileMenuButton onOpen={() => setMobileOpen(true)} />
         </header>
 
