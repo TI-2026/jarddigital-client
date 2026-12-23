@@ -1,9 +1,9 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { LineChart as LineChartIcon, Search } from "lucide-react";
+import { AlertCircle, LineChart as LineChartIcon, Search } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine,
-  ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Legend, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { api } from "@/api/axios";
 import { useAuth } from "@/features/auth/context/useAuth";
@@ -269,6 +269,21 @@ export const EvolucionMensualAsesores = () => {
 
   const asesorPersonal = vistaPersonal ? agruparAsesores(avance.data, true).get(user?.id ?? 0) : undefined;
   const avancePersonal = asesorPersonal ? indicadores(asesorPersonal, true) : null;
+  const instalacionesAnterior = mesActual === 1
+    ? avanceDiciembre.data?.find((fila) => fila.asesor_id === user?.id && fila.num_mes === 12)?.total_ventas ?? 0
+    : asesorPersonal?.ventas[mesActual - 2] ?? 0;
+  const pagadasAnterior = mesActual === 1
+    ? avanceDiciembre.data?.find((fila) => fila.asesor_id === user?.id && fila.num_mes === 12)?.total_pagadas ?? 0
+    : asesorPersonal?.pagadas[mesActual - 2] ?? 0;
+  const produccionRoja = avancePersonal?.produccion === "rojo";
+  const r1Rojo = avancePersonal?.r1 === "rojo" && !avancePersonal.sinVinculoAnterior;
+  const tituloAviso = produccionRoja && r1Rojo ? "Tu permanencia está en riesgo"
+    : produccionRoja ? "Prioriza tus instalaciones" : "Da seguimiento a tus primeros recibos impagos";
+  const motivoAviso = produccionRoja && r1Rojo
+    ? "Estás por debajo de la meta al corte y superas el límite de R1 impagos."
+    : produccionRoja ? "Revisa cuántas instalaciones te faltan para alcanzar la meta al corte."
+    : "Superas el límite de impagos. Revisa el listado de recibos evaluados.";
+
 
   return (
     <section className="space-y-4 rounded-xl border border-border bg-card p-4 text-foreground xl:p-6">
@@ -280,29 +295,52 @@ export const EvolucionMensualAsesores = () => {
       </div>
       {vistaPersonal && <>
         {avancePersonal && asesorPersonal && <section className="space-y-3">
-          <h4 className="text-lg font-semibold">Qué atender esta semana</h4>
           <p className="text-sm text-muted-foreground">Corte al {diaActual} de {mesesLargos[mesActual - 1]}</p>
+          {(produccionRoja || r1Rojo) && <div role="status" className={`flex gap-3 rounded-xl border p-4 ${produccionRoja && r1Rojo ? "border-red-500/60 bg-red-500/15" : "border-amber-500/45 bg-amber-500/10"}`}>
+            <AlertCircle size={22} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="text-lg font-bold">{tituloAviso}</p>
+              <p className="text-sm">{motivoAviso}</p>
+              {r1Rojo && avancePersonal.r1Provisional && <p className="mt-1 text-xs">Resultado de R1 provisional.</p>}
+            </div>
+          </div>}
           <div className="grid gap-3 sm:grid-cols-2">
             <article className="space-y-2 rounded-xl border border-border p-4">
-              <h5 className="font-semibold">Mis instalaciones de {mesesLargos[mesActual - 1]}</h5>
-              <p className={`text-2xl font-bold ${estilosIndicador[avancePersonal.produccion]}`}>
-                {asesorPersonal.ventas[mesActual - 1]} de {avancePersonal.metaAlCorte} al corte
-              </p>
+              <h5 className="font-semibold">Instalaciones de {mesesLargos[mesActual - 1]}</h5>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-3xl font-bold">{asesorPersonal.ventas[mesActual - 1]} de {avancePersonal.metaAlCorte}</p>
+                <span className={`rounded-md px-2 py-1 text-xs font-semibold ${estilosIndicador[avancePersonal.produccion]}`}>
+                  {avancePersonal.produccion === "verde" ? "En meta" : avancePersonal.produccion === "amarillo"
+                    ? "A una instalación de la meta" : "Por debajo de la meta"}
+                </span>
+              </div>
+              <p className="text-sm text-muted-foreground">Meta al corte</p>
               <p className="text-sm">Meta de cierre: {avancePersonal.metaCierre}
                 {avancePersonal.diaIngreso > 1 && ` · Desde tu ingreso el día ${avancePersonal.diaIngreso}`}
               </p>
               <button type="button" className="text-sm font-semibold text-primary hover:underline"
-                onClick={() => abrirDetalle("pendientes")}>Revisa tus ventas pendientes de instalación</button>
+                onClick={() => abrirDetalle("pendientes")}>Ver ventas pendientes de instalación</button>
             </article>
             <article className="space-y-2 rounded-xl border border-border p-4">
-              <h5 className="font-semibold">Primer recibo de {mesesLargos[(mesActual + 10) % 12]} (R1)</h5>
+              <h5 className="font-semibold">R1 de {mesesLargos[(mesActual + 10) % 12]}</h5>
+              {!avancePersonal.sinVinculoAnterior && <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xl font-semibold">{pagadasAnterior} de {instalacionesAnterior} pagados</p>
+                  <span className={`rounded-md px-2 py-1 text-xs font-semibold ${estilosIndicador[avancePersonal.r1]}`}>
+                    {avancePersonal.r1 === "verde" ? "Dentro del límite" : avancePersonal.r1 === "rojo"
+                      ? "Requiere seguimiento" : "En evaluación"}
+                  </span>
+                </div>
+                <p className="text-3xl font-bold">{instalacionesAnterior > 0
+                  ? `${formatoPorcentaje.format(pagadasAnterior / instalacionesAnterior)} pagados` : "Sin instalaciones"}</p>
+              </>}
               <p className={`rounded p-2 text-sm ${avancePersonal.sinVinculoAnterior ? "" : estilosIndicador[avancePersonal.r1]}`}>
                 {avancePersonal.motivoR1}
               </p>
               {avancePersonal.r1Provisional && <p className="text-xs text-muted-foreground">Resultado provisional</p>}
               {avancePersonal.impagas > 0 && !avancePersonal.sinVinculoAnterior &&
                 <button type="button" className="text-sm font-semibold text-primary hover:underline"
-                  onClick={() => abrirDetalle("r1_impagos")}>Ver recibos impagos para seguimiento</button>}
+                  onClick={() => abrirDetalle("r1_impagos")}>Ver {avancePersonal.impagas} {avancePersonal.impagas === 1 ? "recibo impago" : "recibos impagos"}</button>}
             </article>
           </div>
           <details className="rounded-lg border border-border p-3 text-sm">
@@ -486,15 +524,17 @@ export const EvolucionMensualAsesores = () => {
               const variacion = asesor.ventas[ultimoMes - 1] - corteAnterior;
               const metaAsesor = meta(asesor);
               const barras = columnas.map((mes) => ({
-                mes: meses[mes - 1], cantidad: asesor.ventas[mes - 1],
+                mes: `${meses[mes - 1]}${vistaPersonal && abierto && mes === mesActual ? "*" : ""}`,
+                cantidad: asesor.ventas[mes - 1],
+                pagadas: asesor.pagadas[mes - 1],
                 abierto: abierto && mes === mesActual,
               }));
               return <article key={asesor.id} className="min-w-0 rounded-xl border border-border p-4">
-                <h3 className="text-lg font-bold">{asesor.nombre}</h3>
-                <p className="text-sm text-muted-foreground">
+                {!vistaPersonal && <h3 className="text-lg font-bold">{asesor.nombre}</h3>}
+                {!vistaPersonal && <p className="text-sm text-muted-foreground">
                   Producción mensual · {ESTADO_SOT_OPTIONS.find((opcion) => opcion.value === estado)?.label}
-                </p>
-                <dl className="my-3 grid grid-cols-3 gap-2">
+                </p>}
+                {!vistaPersonal && <dl className="my-3 grid grid-cols-3 gap-2">
                   <div className="rounded-lg border border-border p-2">
                     <dt className="text-xs">Total del período</dt><dd className="text-xl font-bold">{total(asesor)}</dd>
                     {mostrarR1 && <dd className="text-xs text-muted-foreground">
@@ -518,7 +558,7 @@ export const EvolucionMensualAsesores = () => {
                         : "—"}
                     </dd>
                   </div>}
-                </dl>
+                </dl>}
                 {!vistaPersonal && indicador && <div className="mb-4 rounded-lg border border-border p-3 text-sm">
                   <h4 className="font-semibold">{indicador.conclusion}
                     {indicador.r1Provisional && <span className="ml-2 text-xs font-normal text-muted-foreground">
@@ -548,13 +588,17 @@ export const EvolucionMensualAsesores = () => {
                     <XAxis dataKey="mes" tick={{ fontSize: 12 }} interval={0} />
                     <YAxis width={32} allowDecimals={false} domain={[0, escala + 2]} tick={{ fontSize: 12 }} />
                     <Tooltip cursor={false} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)" }} />
-                    {metaAsesor && <ReferenceLine y={metaAsesor} stroke="var(--muted-foreground)"
+                    {!vistaPersonal && metaAsesor && <ReferenceLine y={metaAsesor} stroke="var(--muted-foreground)"
                       strokeDasharray="4 3" label={{ value: `Meta: ${metaAsesor}`, position: "insideTopRight", fontSize: 11 }} />}
-                    <Bar name="Ventas" dataKey="cantidad" fill={acento} maxBarSize={66} isAnimationActive={false}>
-                      <LabelList dataKey="cantidad" position="top" fill="var(--foreground)" fontSize={12} />
+                    {vistaPersonal && mostrarR1 && <Legend />}
+                    <Bar name={vistaPersonal && mostrarR1 ? "Instalaciones" : "Ventas"} dataKey="cantidad" fill={acento} maxBarSize={66} isAnimationActive={false}>
+                      <LabelList dataKey="cantidad" position="top" className="fill-foreground" fontSize={12} />
                       {barras.map((barra) => <Cell key={barra.mes} stroke={acento} strokeWidth={barra.abierto ? 2 : 0}
-                        fillOpacity={barra.abierto ? 0.22 : 1} />)}
+                        fillOpacity={barra.abierto && !vistaPersonal ? 0.22 : 1} />)}
                     </Bar>
+                    {vistaPersonal && mostrarR1 && <Bar name="R1 pagados" dataKey="pagadas" fill="#14b8a6" maxBarSize={66} isAnimationActive={false}>
+                      <LabelList dataKey="pagadas" position="top" className="fill-foreground" fontSize={12} />
+                    </Bar>}
                   </BarChart>
                 </ResponsiveContainer>
               </article>;

@@ -1,3 +1,4 @@
+import { EvolucionMensualAsesores } from "@/features/analytics/components/EvolucionMensualAsesores";
 import { useAuth } from "@/features/auth/context/useAuth";
 import { AnalyticsDashboardPage } from "@/features/analytics/pages/AnalyticsDashboardPage";
 import { ResumenAsesorMensual } from "../components/ResumenAsesorMensual";
@@ -8,7 +9,12 @@ export const DashboardPage = () => {
 
   const renderDashboardContent = () => {
     if (roleCode === "ASESOR") {
-      return <ResumenAsesorMensual />;
+      return (
+        <>
+          <EvolucionMensualAsesores />
+          <ResumenAsesorMensual />
+        </>
+      );
     }
 
     if (
