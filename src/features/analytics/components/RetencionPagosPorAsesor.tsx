@@ -30,12 +30,12 @@ const restarMeses = (fecha: Date, offset: number) => {
 };
 
 const colorGrafico = (porcentaje: number) =>
-  porcentaje < 50 ? "#ef4444" : porcentaje < 80 ? "#f59e0b" : "#10b981";
+  porcentaje < 65 ? "#ef4444" : porcentaje < 85 ? "#f59e0b" : "#10b981";
 
 const colorPorcentaje = (pct: number, sinDatos: boolean) => {
   if (sinDatos) return "text-muted-foreground/40";
-  if (pct < 50) return "text-red-600 dark:text-red-400";
-  if (pct < 80) return "text-amber-600 dark:text-amber-400";
+  if (pct < 65) return "text-red-600 dark:text-red-400";
+  if (pct < 85) return "text-amber-600 dark:text-amber-400";
   return "text-emerald-600 dark:text-emerald-400";
 };
 
@@ -91,11 +91,15 @@ export const RetencionPagosPorAsesor = () => {
   }, [data]);
 
   const resumen = useMemo(() => resumirRetencion(gruposPorSede.flatMap(([, filas]) => filas)), [gruposPorSede]);
-  const curva = resumen.pagos.map((pagaron, indice) => ({
-    recibo: `R${indice + 1}`,
-    pagaron,
-    porcentaje: porcentajeRetencion(pagaron, resumen.total),
-  }));
+  const curva = resumen.pagos.map((pagaron, indice) => {
+    const porcentaje = porcentajeRetencion(pagaron, resumen.total);
+    return {
+      recibo: `R${indice + 1}`,
+      pagaron,
+      porcentaje,
+      etiqueta: `${pagaron}/${resumen.total}`,
+    };
+  });
   const nombreMesActual = MESES.find((m) => m.v === mes)?.n;
 
   return (
@@ -188,8 +192,10 @@ export const RetencionPagosPorAsesor = () => {
           <>
           <section className="border-b border-border p-4">
             <h4 className="mb-3 text-sm font-semibold">Curva de retención de pagos</h4>
+            <div className="overflow-x-auto">
+            <div className="min-w-[680px]">
             <ResponsiveContainer width="100%" height={260}>
-              <ComposedChart data={curva} margin={{ top: 26, right: 24, left: 0, bottom: 4 }}>
+              <ComposedChart data={curva} margin={{ top: 44, right: 24, left: 0, bottom: 4 }}>
                 <CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-border" />
                 <XAxis dataKey="recibo" tick={{ fontSize: 12 }} />
                 <YAxis yAxisId="pagos" width={40} allowDecimals={false} domain={[0, resumen.total]} />
@@ -209,11 +215,27 @@ export const RetencionPagosPorAsesor = () => {
                     return <circle key={recibo} cx={cx} cy={cy} r={5} fill={colorGrafico(porcentaje)} stroke="var(--card)" strokeWidth={2} />;
                   }}
                   isAnimationActive={false}>
-                  <LabelList dataKey="porcentaje" position="top" offset={10}
-                    formatter={(valor) => `${valor}%`} className="fill-foreground font-semibold" fontSize={13} />
+                  <LabelList dataKey="etiqueta" content={({ viewBox, index }) => {
+                    const punto = typeof index === "number" ? curva[index] : undefined;
+                    if (!punto || !viewBox || !("x" in viewBox) || !("y" in viewBox)) return null;
+                    const x = Number(viewBox.x) + Number(viewBox.width ?? 0) / 2;
+                    const y = Number(viewBox.y);
+                    return (
+                      <text x={x} y={y - 27} textAnchor="middle">
+                        <tspan x={x} fill={colorGrafico(punto.porcentaje)} fontSize={14} fontWeight={700}>
+                          {punto.porcentaje}%
+                        </tspan>
+                        <tspan x={x} dy={15} className="fill-foreground" fontSize={12}>
+                          {punto.etiqueta}
+                        </tspan>
+                      </text>
+                    );
+                  }} />
                 </Line>
               </ComposedChart>
             </ResponsiveContainer>
+            </div>
+            </div>
           </section>
           <div className="overflow-x-auto">
           <table aria-label="Retención de pagos por grupo y asesor" className="w-full text-[12px] border-collapse min-w-[900px]">
@@ -236,9 +258,9 @@ export const RetencionPagosPorAsesor = () => {
               </tr>
             </thead>
             <tbody>
-              <tr className="border-y border-border bg-primary/10 font-bold">
+              <tr className="border-y border-border bg-primary/10 text-sm font-bold">
                 <th scope="row" className="sticky left-0 bg-card px-3 py-2.5 text-left">Total general</th>
-                <CeldasRetencion total={resumen.total} pagos={resumen.pagos} />
+                <CeldasRetencion total={resumen.total} pagos={resumen.pagos} destacado />
               </tr>
               {gruposPorSede.map(([clave, filas]) => (
                 <FragmentoGrupoSede key={clave} sede={filas[0].sede_modalidad} filas={filas} />
@@ -264,14 +286,14 @@ function porcentajeRetencion(pagaron: number, total: number) {
   return total > 0 ? Math.round(pagaron / total * 1000) / 10 : 0;
 }
 
-function CeldasRetencion({ total, pagos }: { total: number; pagos: number[] }) {
+function CeldasRetencion({ total, pagos, destacado = false }: { total: number; pagos: number[]; destacado?: boolean }) {
   return <>
-    <td className="px-2 py-1.5 text-center font-semibold text-primary bg-primary/5">{total}</td>
+    <td className={cn("px-2 py-1.5 text-center text-primary bg-primary/5", destacado ? "font-bold" : "font-semibold")}>{total}</td>
     {pagos.map((pagaron, indice) => {
       const porcentaje = porcentajeRetencion(pagaron, total);
       return <td key={indice} className="whitespace-nowrap px-2 py-1.5 text-center">
-        <span className={cn("font-medium", colorPorcentaje(porcentaje, false))}>
-          {pagaron}/{total}<span className="ml-1 text-[10px] opacity-70">({porcentaje}%)</span>
+        <span className={cn(destacado ? "font-bold" : "font-medium", colorPorcentaje(porcentaje, false))}>
+          {pagaron}/{total}<span className={cn("ml-1", !destacado && "text-[10px] opacity-70")}>({porcentaje}%)</span>
         </span>
       </td>;
     })}
