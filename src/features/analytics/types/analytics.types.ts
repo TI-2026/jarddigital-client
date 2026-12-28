@@ -187,6 +187,7 @@ export interface RetencionPagosParams {
 }
 
 export interface RetencionAsesorFila {
+  origen_id?: number;
   asesor_id: number;
   asesor_nombre: string;
   sede_modalidad: string;

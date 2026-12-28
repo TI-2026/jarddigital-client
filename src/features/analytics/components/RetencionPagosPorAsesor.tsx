@@ -1,5 +1,6 @@
+import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useMemo, useState, useEffect } from "react";
-import { Loader2, Users, Filter, Calendar } from "lucide-react";
+import { Loader2, Users, Filter, Calendar, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api } from "@/api/axios";
 import { useRetencionPagosPorAsesor } from "../hooks/useAnalytics";
@@ -28,6 +29,9 @@ const restarMeses = (fecha: Date, offset: number) => {
   return { anio: Math.floor(totalMeses / 12), mes: (totalMeses % 12) + 1 };
 };
 
+const colorGrafico = (porcentaje: number) =>
+  porcentaje < 50 ? "#ef4444" : porcentaje < 80 ? "#f59e0b" : "#10b981";
+
 const colorPorcentaje = (pct: number, sinDatos: boolean) => {
   if (sinDatos) return "text-muted-foreground/40";
   if (pct < 50) return "text-red-600 dark:text-red-400";
@@ -48,7 +52,6 @@ export const RetencionPagosPorAsesor = () => {
   const [idModalidadSede, setIdModalidadSede] = useState<number | "TODAS">(
     "TODAS",
   );
-  const [filtroActivo, setFiltroActivo] = useState<"activos" | "inactivos" | "todos">("activos");
   const [sedesOpciones, setSedesOpciones] = useState<
     { id: number; etiqueta: string }[]
   >([]);
@@ -65,26 +68,34 @@ export const RetencionPagosPorAsesor = () => {
     fetchSedes();
   }, []);
 
-  const { data, isLoading, isFetching } = useRetencionPagosPorAsesor({
+  const { data, isLoading, isFetching, isPlaceholderData, isError } = useRetencionPagosPorAsesor({
     anio,
     mes,
     id_modalidad_sede:
       idModalidadSede === "TODAS" ? undefined : idModalidadSede,
-    filtro_activo: filtroActivo,
+    filtro_activo: "todos",
   });
 
   // Agrupamos por sede_modalidad para renderizar bloques, igual que MatrizPivote
   const gruposPorSede = useMemo(() => {
     if (!data) return [];
-    const mapa = new Map<string, RetencionAsesorFila[]>();
+    const mapa = new Map<number | string, RetencionAsesorFila[]>();
     for (const fila of data) {
-      const grupo = mapa.get(fila.sede_modalidad) ?? [];
+      if (fila.total_instaladas <= 0) continue;
+      const clave = fila.origen_id ?? fila.sede_modalidad;
+      const grupo = mapa.get(clave) ?? [];
       grupo.push(fila);
-      mapa.set(fila.sede_modalidad, grupo);
+      mapa.set(clave, grupo);
     }
     return Array.from(mapa.entries());
   }, [data]);
 
+  const resumen = useMemo(() => resumirRetencion(gruposPorSede.flatMap(([, filas]) => filas)), [gruposPorSede]);
+  const curva = resumen.pagos.map((pagaron, indice) => ({
+    recibo: `R${indice + 1}`,
+    pagaron,
+    porcentaje: porcentajeRetencion(pagaron, resumen.total),
+  }));
   const nombreMesActual = MESES.find((m) => m.v === mes)?.n;
 
   return (
@@ -93,7 +104,7 @@ export const RetencionPagosPorAsesor = () => {
         <div className="flex items-center gap-2">
           <Users size={16} className="text-primary" />
           <h3 className="text-[14px] font-semibold text-foreground">
-            Retención de Pagos por Asesor — {nombreMesActual} {anio}
+            Retención de Pagos — {nombreMesActual} {anio}
           </h3>
           {isFetching && !isLoading && (
             <Loader2 size={13} className="animate-spin text-muted-foreground" />
@@ -158,29 +169,13 @@ export const RetencionPagosPorAsesor = () => {
             </select>
           </div>
 
-          {/* Segmented control: Activos / Inactivos / Todos */}
-          <div className="flex rounded-lg border border-border overflow-hidden text-[11px] font-medium">
-            {(["activos", "inactivos", "todos"] as const).map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                onClick={() => setFiltroActivo(opt)}
-                className={cn(
-                  "px-3 py-1.5 capitalize transition-colors h-9",
-                  filtroActivo === opt
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground"
-                )}
-              >
-                {opt}
-              </button>
-            ))}
-          </div>
+
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        {isLoading ? (
+      {isError ? (
+        <p role="alert" className="p-4 text-sm text-destructive">No se pudo cargar la retención de pagos.</p>
+      ) : isLoading || isPlaceholderData ? (
           <div className="flex items-center justify-center h-48">
             <Loader2 size={20} className="animate-spin text-muted-foreground" />
           </div>
@@ -190,7 +185,38 @@ export const RetencionPagosPorAsesor = () => {
             retención.
           </div>
         ) : (
-          <table className="w-full text-[12px] border-collapse min-w-[900px]">
+          <>
+          <section className="border-b border-border p-4">
+            <h4 className="mb-3 text-sm font-semibold">Curva de retención de pagos</h4>
+            <ResponsiveContainer width="100%" height={260}>
+              <ComposedChart data={curva} margin={{ top: 26, right: 24, left: 0, bottom: 4 }}>
+                <CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-border" />
+                <XAxis dataKey="recibo" tick={{ fontSize: 12 }} />
+                <YAxis yAxisId="pagos" width={40} allowDecimals={false} domain={[0, resumen.total]} />
+                <YAxis yAxisId="porcentaje" orientation="right" width={48} domain={[0, 100]}
+                  tickFormatter={(valor) => `${valor}%`} />
+                <Tooltip formatter={(valor, nombre) => nombre === "Retención" ? `${valor}%` : valor} />
+                <Bar yAxisId="pagos" name="Recibos pagados" dataKey="pagaron" radius={[4, 4, 0, 0]}
+                  maxBarSize={50} isAnimationActive={false}>
+                  {curva.map(({ recibo, porcentaje }) => (
+                    <Cell key={recibo} fill={colorGrafico(porcentaje)} />
+                  ))}
+                </Bar>
+                <Line yAxisId="porcentaje" name="Retención" dataKey="porcentaje" stroke="#3b82f6" strokeWidth={3}
+                  dot={({ cx, cy, payload }) => {
+                    if (cx == null || cy == null || !payload) return <g />;
+                    const { recibo, porcentaje } = payload as (typeof curva)[number];
+                    return <circle key={recibo} cx={cx} cy={cy} r={5} fill={colorGrafico(porcentaje)} stroke="var(--card)" strokeWidth={2} />;
+                  }}
+                  isAnimationActive={false}>
+                  <LabelList dataKey="porcentaje" position="top" offset={10}
+                    formatter={(valor) => `${valor}%`} className="fill-foreground font-semibold" fontSize={13} />
+                </Line>
+              </ComposedChart>
+            </ResponsiveContainer>
+          </section>
+          <div className="overflow-x-auto">
+          <table aria-label="Retención de pagos por grupo y asesor" className="w-full text-[12px] border-collapse min-w-[900px]">
             <thead>
               <tr className="bg-muted/50">
                 <th className="sticky left-0 bg-muted/50 text-left px-3 py-2 font-semibold text-muted-foreground whitespace-nowrap z-10">
@@ -204,73 +230,76 @@ export const RetencionPagosPorAsesor = () => {
                     key={m}
                     className="px-2 py-2 font-semibold text-muted-foreground text-center w-[90px]"
                   >
-                    Mes {m}
+                    R{m}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {gruposPorSede.map(([sede, filas]) => (
-                <FragmentoGrupoSede key={sede} sede={sede} filas={filas} />
+              <tr className="border-y border-border bg-primary/10 font-bold">
+                <th scope="row" className="sticky left-0 bg-card px-3 py-2.5 text-left">Total general</th>
+                <CeldasRetencion total={resumen.total} pagos={resumen.pagos} />
+              </tr>
+              {gruposPorSede.map(([clave, filas]) => (
+                <FragmentoGrupoSede key={clave} sede={filas[0].sede_modalidad} filas={filas} />
               ))}
             </tbody>
           </table>
+          </div>
+          </>
         )}
-      </div>
     </div>
   );
 };
 
-const FragmentoGrupoSede = ({
-  sede,
-  filas,
-}: {
-  sede: string;
-  filas: RetencionAsesorFila[];
-}) => (
-  <>
-    <tr>
-      <td
-        colSpan={8}
-        className="sticky left-0 px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-muted-foreground bg-muted/30 border-y border-border"
-      >
-        {sede}
-      </td>
-    </tr>
-    {filas.map((fila) => {
-      const sinDatos = fila.total_instaladas === 0;
-      return (
-        <tr
-          key={fila.asesor_id}
-          className="hover:bg-muted/20 transition-colors"
-        >
-          <td className="sticky left-0 bg-card px-3 py-1.5 text-foreground whitespace-nowrap">
-            {fila.asesor_nombre}
-          </td>
-          <td className="px-2 py-1.5 text-center font-semibold text-primary bg-primary/5">
-            {fila.total_instaladas}
-          </td>
-          {fila.retencion.map((r) => (
-            <td key={r.mes_cobro} className="px-2 py-1.5 text-center">
-              {sinDatos ? (
-                <span className="text-muted-foreground/30">—</span>
-              ) : (
-                <span
-                  className={cn(
-                    "font-medium",
-                    colorPorcentaje(r.porcentaje, sinDatos),
-                  )}
-                >
-                  {r.pagaron}/{fila.total_instaladas}
-                  <span className="text-[10px] ml-1 opacity-70">
-                    ({r.porcentaje}%)
-                  </span>
-                </span>
-              )}
-            </td>
-          ))}
-        </tr>
-      );
+function resumirRetencion(filas: RetencionAsesorFila[]) {
+  const total = filas.reduce((suma, fila) => suma + fila.total_instaladas, 0);
+  const pagos = Array.from({ length: 6 }, (_, indice) => filas.reduce(
+    (suma, fila) => suma + (fila.retencion.find((r) => r.mes_cobro === indice + 1)?.pagaron ?? 0), 0,
+  ));
+  return { total, pagos };
+}
+
+function porcentajeRetencion(pagaron: number, total: number) {
+  return total > 0 ? Math.round(pagaron / total * 1000) / 10 : 0;
+}
+
+function CeldasRetencion({ total, pagos }: { total: number; pagos: number[] }) {
+  return <>
+    <td className="px-2 py-1.5 text-center font-semibold text-primary bg-primary/5">{total}</td>
+    {pagos.map((pagaron, indice) => {
+      const porcentaje = porcentajeRetencion(pagaron, total);
+      return <td key={indice} className="whitespace-nowrap px-2 py-1.5 text-center">
+        <span className={cn("font-medium", colorPorcentaje(porcentaje, false))}>
+          {pagaron}/{total}<span className="ml-1 text-[10px] opacity-70">({porcentaje}%)</span>
+        </span>
+      </td>;
     })}
-  </>
-);
+  </>;
+}
+
+const FragmentoGrupoSede = ({ sede, filas }: { sede: string; filas: RetencionAsesorFila[] }) => {
+  const [expandido, setExpandido] = useState(false);
+  const { total, pagos } = resumirRetencion(filas);
+  return <>
+    <tr className="border-y border-border bg-muted/30">
+      <th scope="row" className="sticky left-0 bg-card px-3 py-2 text-left">
+        <button type="button" aria-expanded={expandido} onClick={() => setExpandido(!expandido)}
+          className="flex w-full items-center gap-2 text-left font-semibold text-foreground">
+          <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 transition-transform", expandido && "rotate-90")} />
+          {sede}
+        </button>
+      </th>
+      <CeldasRetencion total={total} pagos={pagos} />
+    </tr>
+    {expandido && filas.map((fila) => (
+      <tr key={fila.asesor_id} className="hover:bg-muted/20">
+        <th scope="row" className="sticky left-0 whitespace-nowrap bg-card py-1.5 pl-8 pr-3 text-left font-normal text-foreground">
+          {fila.asesor_nombre}
+        </th>
+        <CeldasRetencion total={fila.total_instaladas} pagos={Array.from({ length: 6 }, (_, indice) =>
+          fila.retencion.find((r) => r.mes_cobro === indice + 1)?.pagaron ?? 0)} />
+      </tr>
+    ))}
+  </>;
+};
