@@ -262,18 +262,32 @@ function ThCol({ label, field, className, ordering, onOrder }: {
   </th>;
 }
 
-export function SeguimientoTable() {
+function readPositiveInteger(params: URLSearchParams, key: string) {
+  const value = Number(params.get(key));
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+export function SeguimientoTable({ initialParams }: { initialParams: URLSearchParams }) {
   const [filters, setFilters] = useState<SeguimientoFilters>(() => {
     const now = new Date();
+    const mes = readPositiveInteger(initialParams, "mes");
+    const anio = readPositiveInteger(initialParams, "anio");
     return {
-      mes_instalacion: [now.getMonth() + 1],
-      anio_instalacion: now.getFullYear(),
+      mes_instalacion: [mes && mes <= 12 ? mes : now.getMonth() + 1],
+      anio_instalacion: anio && anio <= 9999 ? anio : now.getFullYear(),
+      id_asesor: readPositiveInteger(initialParams, "asesor"),
+      estado_sot: mes && anio ? "ATENDIDO" : undefined,
+      modalidad_sede: readPositiveInteger(initialParams, "grupo"),
+      id_sucursal: readPositiveInteger(initialParams, "sede"),
+      id_modalidad: readPositiveInteger(initialParams, "modalidad"),
       page: 1,
       page_size: 50,
     };
   });
 
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(() =>
+    readPositiveInteger(initialParams, "seguimiento") ?? null,
+  );
   const [shap, setShap] = useState<Seguimiento | null>(null);
   const [retention, setRetention] = useState<Seguimiento | null>(null);
   const [risk, setRisk] = useState<NivelRiesgo | "">("");
@@ -304,6 +318,12 @@ export function SeguimientoTable() {
           onChange={setFilters}
           role="encargado"
         />
+        {filters.id_asesor !== undefined && (
+          <button type="button" className="text-xs text-primary hover:underline"
+            onClick={() => setFilters((prev) => ({ ...prev, id_asesor: undefined, page: 1 }))}>
+            Quitar filtro de asesor de Retención
+          </button>
+        )}
         <RetentionControls risk={risk} descending={descendingRisk} onChange={(level, descending) => { setRisk(level); setDescendingRisk(descending); setFilters(prev => ({ ...prev, page: 1 })); }} />
       </div>
 

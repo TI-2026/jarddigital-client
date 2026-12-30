@@ -109,6 +109,8 @@ export interface SeguimientoFilters {
   id_sucursal?: number;
   id_modalidad?: number;
   nombre_asesor?: string;
+  id_asesor?: number;
+  estado_sot?: "ATENDIDO";
   page?: number;
   page_size?: number;
 }

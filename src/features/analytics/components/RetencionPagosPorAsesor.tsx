@@ -1,4 +1,6 @@
+import { RetencionDetalleDialog, type SeleccionRetencion } from "./RetencionDetalleDialog";
 import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Link } from "react-router-dom";
 import { useMemo, useState, useEffect } from "react";
 import { Loader2, Users, Filter, Calendar, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -41,6 +43,13 @@ const colorPorcentaje = (pct: number, sinDatos: boolean) => {
 
 export const RetencionPagosPorAsesor = () => {
   const { user } = useAuth();
+  const puedeEditarSeguimiento = user?.rol?.codigo === "DUENO" || user?.rol?.codigo === "SEGUIMIENTO";
+  const puedeConsultarDetalle = ["DUENO", "SEGUIMIENTO", "COORDINADOR", "SUPERVISOR", "ASESOR"].includes(user?.rol?.codigo ?? "");
+  const [detalle, setDetalle] = useState<SeleccionRetencion | null>(null);
+  const abrirTotal = (recibo: number) => setDetalle({
+    recibo, etiqueta: "Total general",
+    origen: idModalidadSede === "TODAS" ? undefined : idModalidadSede,
+  });
   const vistaPropia = user?.rol?.codigo === "ASESOR";
   const puedeVerFiltrosSede = user?.rol?.codigo !== "SUPERVISOR" && !vistaPropia;
 
@@ -53,7 +62,7 @@ export const RetencionPagosPorAsesor = () => {
     "TODAS",
   );
   const [sedesOpciones, setSedesOpciones] = useState<
-    { id: number; etiqueta: string }[]
+    { id: number; etiqueta: string; id_sucursal: number; id_modalidad: number }[]
   >([]);
 
   useEffect(() => {
@@ -61,13 +70,16 @@ export const RetencionPagosPorAsesor = () => {
     const fetchSedes = async () => {
       try {
         const { data } = await api.get("/core/sucursales-modalidades/");
-        setSedesOpciones(data.results || data);
+        const opciones: typeof sedesOpciones = data.results || data;
+        setSedesOpciones(user?.rol?.codigo === "SEGUIMIENTO"
+          ? opciones.filter((opcion) => user.sucursales?.some((sede) => sede.id_modalidad_sede === opcion.id))
+          : opciones);
       } catch (error) {
         console.error("Error al cargar sedes:", error);
       }
     };
     fetchSedes();
-  }, [puedeVerFiltrosSede]);
+  }, [puedeVerFiltrosSede, user]);
 
   const { data, isLoading, isFetching, isPlaceholderData, isError } = useRetencionPagosPorAsesor({
     anio,
@@ -101,6 +113,21 @@ export const RetencionPagosPorAsesor = () => {
       etiqueta: `${pagaron}/${resumen.total}`,
     };
   });
+  const enlaceSeguimiento = (origen?: number, asesor?: number, seguimientoId?: number) => {
+    const params = new URLSearchParams({ anio: String(anio), mes: String(mes) });
+    if (origen !== undefined) {
+      params.set("grupo", String(origen));
+      const opcion = sedesOpciones.find((sede) => sede.id === origen);
+      if (opcion) {
+        params.set("sede", String(opcion.id_sucursal));
+        params.set("modalidad", String(opcion.id_modalidad));
+      }
+    }
+    if (asesor !== undefined) params.set("asesor", String(asesor));
+    if (seguimientoId !== undefined) params.set("seguimiento", String(seguimientoId));
+    return `/tracking?${params}`;
+  };
+
   const nombreMesActual = MESES.find((m) => m.v === mes)?.n;
 
   return (
@@ -117,6 +144,14 @@ export const RetencionPagosPorAsesor = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {puedeEditarSeguimiento && (
+            <Link
+              to={enlaceSeguimiento(idModalidadSede === "TODAS" ? undefined : idModalidadSede)}
+              className="inline-flex h-9 items-center rounded-lg border border-primary/40 px-3 text-sm font-medium text-primary hover:bg-primary/10"
+            >
+              Editar seguimiento
+            </Link>
+          )}
           {puedeVerFiltrosSede && sedesOpciones.length > 0 && (
             <div className="flex items-center gap-1.5 bg-background border border-input rounded-lg px-2 h-9 max-w-[200px]">
               <Filter size={12} className="text-muted-foreground shrink-0" />
@@ -226,7 +261,18 @@ export const RetencionPagosPorAsesor = () => {
                         <tspan x={x} fill={colorGrafico(punto.porcentaje)} fontSize={14} fontWeight={700}>
                           {punto.porcentaje}%
                         </tspan>
-                        <tspan x={x} dy={15} className="fill-foreground" fontSize={12}>
+                        <tspan x={x} dy={15} fontSize={12}
+                          className={cn("fill-foreground", puedeConsultarDetalle && "cursor-pointer underline")}
+                          role={puedeConsultarDetalle ? "button" : undefined}
+                          tabIndex={puedeConsultarDetalle ? 0 : undefined}
+                          aria-label={puedeConsultarDetalle ? `Ver ${punto.recibo}: ${punto.etiqueta} ventas pagadas` : undefined}
+                          onClick={puedeConsultarDetalle ? () => abrirTotal(Number(punto.recibo.slice(1))) : undefined}
+                          onKeyDown={puedeConsultarDetalle ? (event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              abrirTotal(Number(punto.recibo.slice(1)));
+                            }
+                          } : undefined}>
                           {punto.etiqueta}
                         </tspan>
                       </text>
@@ -260,17 +306,48 @@ export const RetencionPagosPorAsesor = () => {
             </thead>
             <tbody>
               <tr className="border-y border-border bg-primary/10 text-sm font-bold">
-                <th scope="row" className="sticky left-0 bg-card px-3 py-2.5 text-left">Total general</th>
-                <CeldasRetencion total={resumen.total} pagos={resumen.pagos} destacado />
+                <th scope="row" className="sticky left-0 bg-card px-3 py-2.5 text-left">
+                  <div className="flex items-center justify-between gap-3">
+                    Total general
+                    {puedeEditarSeguimiento && (
+                      <Link to={enlaceSeguimiento(idModalidadSede === "TODAS" ? undefined : idModalidadSede)}
+                        className="text-xs text-primary hover:underline" aria-label="Editar seguimiento del total general">
+                        Editar
+                      </Link>
+                    )}
+                  </div>
+                </th>
+                <CeldasRetencion total={resumen.total} pagos={resumen.pagos} destacado
+                  abrirDetalle={puedeConsultarDetalle ? abrirTotal : undefined} />
               </tr>
               {gruposPorSede.map(([clave, filas]) => (
-                <FragmentoGrupoSede key={clave} sede={filas[0].sede_modalidad} filas={filas} />
+                <FragmentoGrupoSede
+                  key={clave}
+                  sede={filas[0].sede_modalidad}
+                  filas={filas}
+                  abrirDetalle={puedeConsultarDetalle ? (recibo, asesor) => setDetalle({
+                    recibo,
+                    etiqueta: asesor ? asesor.asesor_nombre : filas[0].sede_modalidad,
+                    origen: typeof clave === "number" ? clave : null,
+                    asesor: asesor?.asesor_id,
+                  }) : undefined}
+                  crearEnlace={puedeEditarSeguimiento && typeof clave === "number"
+                    ? (asesor) => enlaceSeguimiento(clave, asesor) : undefined}
+                />
               ))}
             </tbody>
           </table>
           </div>
           </>
         )}
+      {detalle && (
+        <RetencionDetalleDialog seleccion={detalle} anio={anio} mes={mes}
+          periodo={`${nombreMesActual} ${anio}`} usuarioId={user?.id}
+          enlaceEdicion={puedeEditarSeguimiento
+            ? (id) => enlaceSeguimiento(detalle.origen ?? undefined, detalle.asesor, id)
+            : undefined}
+          onClose={() => setDetalle(null)} />
+      )}
     </div>
   );
 };
@@ -287,40 +364,69 @@ function porcentajeRetencion(pagaron: number, total: number) {
   return total > 0 ? Math.round(pagaron / total * 1000) / 10 : 0;
 }
 
-function CeldasRetencion({ total, pagos, destacado = false }: { total: number; pagos: number[]; destacado?: boolean }) {
+function CeldasRetencion({ total, pagos, destacado = false, abrirDetalle }: {
+  total: number; pagos: number[]; destacado?: boolean; abrirDetalle?: (recibo: number) => void;
+}) {
   return <>
     <td className={cn("px-2 py-1.5 text-center text-primary bg-primary/5", destacado ? "font-bold" : "font-semibold")}>{total}</td>
     {pagos.map((pagaron, indice) => {
       const porcentaje = porcentajeRetencion(pagaron, total);
       return <td key={indice} className="whitespace-nowrap px-2 py-1.5 text-center">
         <span className={cn(destacado ? "font-bold" : "font-medium", colorPorcentaje(porcentaje, false))}>
-          {pagaron}/{total}<span className={cn("ml-1", !destacado && "text-[10px] opacity-70")}>({porcentaje}%)</span>
+          {abrirDetalle ? (
+            <button type="button" className="cursor-pointer underline decoration-dotted underline-offset-2 hover:decoration-solid"
+              aria-label={`Ver R${indice + 1}: ${pagaron} de ${total} ventas pagadas`}
+              onClick={() => abrirDetalle(indice + 1)}>
+              {pagaron}/{total}
+            </button>
+          ) : `${pagaron}/${total}`}
+          <span className={cn("ml-1", !destacado && "text-[10px] opacity-70")}>({porcentaje}%)</span>
         </span>
       </td>;
     })}
   </>;
 }
 
-const FragmentoGrupoSede = ({ sede, filas }: { sede: string; filas: RetencionAsesorFila[] }) => {
+const FragmentoGrupoSede = ({ sede, filas, crearEnlace, abrirDetalle }: {
+  sede: string; filas: RetencionAsesorFila[];
+  crearEnlace?: (asesor?: number) => string;
+  abrirDetalle?: (recibo: number, asesor?: RetencionAsesorFila) => void;
+}) => {
   const [expandido, setExpandido] = useState(false);
   const { total, pagos } = resumirRetencion(filas);
   return <>
     <tr className="border-y border-border bg-muted/30">
       <th scope="row" className="sticky left-0 bg-card px-3 py-2 text-left">
-        <button type="button" aria-expanded={expandido} onClick={() => setExpandido(!expandido)}
-          className="flex w-full items-center gap-2 text-left font-semibold text-foreground">
-          <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 transition-transform", expandido && "rotate-90")} />
-          {sede}
-        </button>
+        <div className="flex items-center gap-3">
+          <button type="button" aria-expanded={expandido} onClick={() => setExpandido(!expandido)}
+            className="flex w-full items-center gap-2 text-left font-semibold text-foreground">
+            <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 transition-transform", expandido && "rotate-90")} />
+            {sede}
+          </button>
+          {crearEnlace && (
+            <Link to={crearEnlace()} className="shrink-0 text-primary hover:underline" aria-label={`Editar seguimiento de ${sede}`}>
+              Editar
+            </Link>
+          )}
+        </div>
       </th>
-      <CeldasRetencion total={total} pagos={pagos} />
+      <CeldasRetencion total={total} pagos={pagos} abrirDetalle={abrirDetalle} />
     </tr>
     {expandido && filas.map((fila) => (
       <tr key={fila.asesor_id} className="hover:bg-muted/20">
         <th scope="row" className="sticky left-0 whitespace-nowrap bg-card py-1.5 pl-8 pr-3 text-left font-normal text-foreground">
-          {fila.asesor_nombre}
+          <div className="flex items-center justify-between gap-3">
+            {fila.asesor_nombre}
+            {crearEnlace && (
+              <Link to={crearEnlace(fila.asesor_id)} className="text-primary hover:underline"
+                aria-label={`Editar seguimiento de ${fila.asesor_nombre}`}>
+                Editar
+              </Link>
+            )}
+          </div>
         </th>
-        <CeldasRetencion total={fila.total_instaladas} pagos={Array.from({ length: 6 }, (_, indice) =>
+        <CeldasRetencion total={fila.total_instaladas}
+          abrirDetalle={abrirDetalle ? (recibo) => abrirDetalle(recibo, fila) : undefined} pagos={Array.from({ length: 6 }, (_, indice) =>
           fila.retencion.find((r) => r.mes_cobro === indice + 1)?.pagaron ?? 0)} />
       </tr>
     ))}

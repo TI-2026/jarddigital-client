@@ -101,6 +101,8 @@ export function useUpdateSeguimientoMensual() {
       return responseData;
     },
     onSuccess: (_updated, variables) => {
+      void qc.invalidateQueries({ queryKey: ["analytics", "retencion-asesor"] });
+      void qc.invalidateQueries({ queryKey: ["analytics", "retencion-detalle"] });
       qc.invalidateQueries({
         queryKey: trackingKeys.detail(variables.seguimientoId),
       });

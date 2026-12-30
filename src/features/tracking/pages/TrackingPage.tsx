@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "@/features/auth/context/useAuth";
 import { SeguimientoTable } from "../components/SeguimientoTable";
 import { SeguimientoAsesorView } from "../components/SeguimientoAsesorView";
@@ -6,6 +7,7 @@ const ASESOR_ROLES = ["ASESOR"];
 const TABLE_ROLES = ["SEGUIMIENTO", "DUENO"];
 
 export function TrackingPage() {
+  const [params] = useSearchParams();
   const { user } = useAuth();
   const roleCode = user?.rol?.codigo ?? "";
 
@@ -33,7 +35,7 @@ export function TrackingPage() {
         {isAsesor ? (
           <SeguimientoAsesorView />
         ) : canViewTable ? (
-          <SeguimientoTable></SeguimientoTable>
+          <SeguimientoTable key={params.toString()} initialParams={params} />
         ) : (
           <div className="flex flex-col items-center justify-center h-full text-center p-6 space-y-2">
             <h2 className="text-[16px] font-bold text-foreground">

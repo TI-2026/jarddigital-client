@@ -165,7 +165,7 @@ export function SeguimientoFilterBar({
   const [isExporting, setIsExporting] = useState(false);
   const { user } = useAuth();
 
-  const workspaces = user?.sucursales ?? [];
+  const workspaces = user?.rol?.codigo === "DUENO" ? [] : user?.sucursales ?? [];
 
   // ── Carga de todas las sucursales del sistema (igual que módulo Ventas) ──
   const { data: todasLasBranches = [] } = useQuery({
@@ -175,8 +175,8 @@ export function SeguimientoFilterBar({
   });
 
   // --- Filtros dinámicos de Asesores por Sede/Modalidad ---
-  const [filtroSedeId, setFiltroSedeId] = useState<string>("");
-  const [filtroModalidadId, setFiltroModalidadId] = useState<string>("");
+  const [filtroSedeId, setFiltroSedeId] = useState<string>(String(filters.id_sucursal ?? ""));
+  const [filtroModalidadId, setFiltroModalidadId] = useState<string>(String(filters.id_modalidad ?? ""));
   const [asesoresOpciones, setAsesoresOpciones] = useState<{ value: string; label: string }[]>([]);
   const [cargandoAsesores, setCargandoAsesores] = useState(false);
 
@@ -281,6 +281,7 @@ export function SeguimientoFilterBar({
       id_sucursal: val ? Number(val) : undefined,
       id_modalidad: undefined,
       modalidad_sede: undefined,
+      id_asesor: undefined,
       nombre_asesor: undefined
     });
   };
@@ -290,6 +291,7 @@ export function SeguimientoFilterBar({
     update({
       id_modalidad: val ? Number(val) : undefined,
       modalidad_sede: undefined,
+      id_asesor: undefined,
       nombre_asesor: undefined
     });
   };
@@ -375,6 +377,7 @@ export function SeguimientoFilterBar({
                 value={String(filters.modalidad_sede ?? "")}
                 onChange={(val) => update({
                   modalidad_sede: val ? Number(val) : undefined,
+                  id_asesor: undefined,
                   nombre_asesor: undefined,
                 })}
                 options={opcionesGrupo}
@@ -385,7 +388,7 @@ export function SeguimientoFilterBar({
             {filtroSedeId && filtroModalidadId && (
               <Select
                 value={filters.nombre_asesor ?? ""}
-                onChange={(val) => update({ nombre_asesor: val || undefined })}
+                onChange={(val) => update({ id_asesor: undefined, nombre_asesor: val || undefined })}
                 options={asesoresOpciones}
                 placeholder={cargandoAsesores ? "Cargando..." : "Todos los asesores"}
                 className="w-[160px]"
@@ -539,6 +542,7 @@ export function SeguimientoFilterBar({
                     id_sucursal: workspace?.id_sucursal,
                     id_modalidad: workspace?.id_modalidad,
                     modalidad_sede: workspace?.id_modalidad_sede,
+                    id_asesor: undefined,
                     nombre_asesor: undefined,
                   });
                 }}
