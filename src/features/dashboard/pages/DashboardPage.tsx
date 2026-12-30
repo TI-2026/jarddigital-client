@@ -1,3 +1,4 @@
+import { RetencionPagosPorAsesor } from "@/features/analytics/components/RetencionPagosPorAsesor";
 import { EvolucionMensualAsesores } from "@/features/analytics/components/EvolucionMensualAsesores";
 import { useAuth } from "@/features/auth/context/useAuth";
 import { AnalyticsDashboardPage } from "@/features/analytics/pages/AnalyticsDashboardPage";
@@ -13,6 +14,7 @@ export const DashboardPage = () => {
         <>
           <EvolucionMensualAsesores />
           <ResumenAsesorMensual />
+          <RetencionPagosPorAsesor />
         </>
       );
     }
@@ -25,7 +27,11 @@ export const DashboardPage = () => {
       return <AnalyticsDashboardPage />;
     }
 
-    // BACKOFFICE, RRHH, SEGUIMIENTO
+    if (roleCode === "SEGUIMIENTO") {
+      return <RetencionPagosPorAsesor />;
+    }
+
+    // BACKOFFICE, RRHH
     return (
       <div className="flex flex-col items-center justify-center h-[50vh] animate-in fade-in duration-500 space-y-4 text-center">
         <p className="text-muted-foreground">

@@ -95,9 +95,9 @@ export const useRetencionPagos = (params: RetencionPagosParams) => {
   });
 };
 
-export const useRetencionPagosPorAsesor = (params: RetencionPagosParams) => {
+export const useRetencionPagosPorAsesor = (params: RetencionPagosParams, usuarioId?: number) => {
   return useQuery({
-    queryKey: ["analytics", "retencion-asesor", params],
+    queryKey: ["analytics", "retencion-asesor", usuarioId, params],
     queryFn: () => analyticsService.getRetencionPagosPorAsesor(params),
     placeholderData: keepPreviousData,
     staleTime: 1000 * 60 * 2,

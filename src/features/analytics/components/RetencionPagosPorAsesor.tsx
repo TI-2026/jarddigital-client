@@ -41,8 +41,8 @@ const colorPorcentaje = (pct: number, sinDatos: boolean) => {
 
 export const RetencionPagosPorAsesor = () => {
   const { user } = useAuth();
-  const puedeVerFiltrosSede =
-    user?.rol?.codigo !== "SUPERVISOR" && user?.rol?.codigo !== "ASESOR";
+  const vistaPropia = user?.rol?.codigo === "ASESOR";
+  const puedeVerFiltrosSede = user?.rol?.codigo !== "SUPERVISOR" && !vistaPropia;
 
   const hoy = new Date();
   const periodoPorDefecto = restarMeses(hoy, 2);
@@ -57,6 +57,7 @@ export const RetencionPagosPorAsesor = () => {
   >([]);
 
   useEffect(() => {
+    if (!puedeVerFiltrosSede) return;
     const fetchSedes = async () => {
       try {
         const { data } = await api.get("/core/sucursales-modalidades/");
@@ -66,7 +67,7 @@ export const RetencionPagosPorAsesor = () => {
       }
     };
     fetchSedes();
-  }, []);
+  }, [puedeVerFiltrosSede]);
 
   const { data, isLoading, isFetching, isPlaceholderData, isError } = useRetencionPagosPorAsesor({
     anio,
@@ -74,21 +75,21 @@ export const RetencionPagosPorAsesor = () => {
     id_modalidad_sede:
       idModalidadSede === "TODAS" ? undefined : idModalidadSede,
     filtro_activo: "todos",
-  });
+  }, user?.id);
 
   // Agrupamos por sede_modalidad para renderizar bloques, igual que MatrizPivote
   const gruposPorSede = useMemo(() => {
     if (!data) return [];
     const mapa = new Map<number | string, RetencionAsesorFila[]>();
     for (const fila of data) {
-      if (fila.total_instaladas <= 0) continue;
+      if (fila.total_instaladas <= 0 || (vistaPropia && fila.asesor_id !== user?.id)) continue;
       const clave = fila.origen_id ?? fila.sede_modalidad;
       const grupo = mapa.get(clave) ?? [];
       grupo.push(fila);
       mapa.set(clave, grupo);
     }
     return Array.from(mapa.entries());
-  }, [data]);
+  }, [data, vistaPropia, user?.id]);
 
   const resumen = useMemo(() => resumirRetencion(gruposPorSede.flatMap(([, filas]) => filas)), [gruposPorSede]);
   const curva = resumen.pagos.map((pagaron, indice) => {
@@ -108,7 +109,7 @@ export const RetencionPagosPorAsesor = () => {
         <div className="flex items-center gap-2">
           <Users size={16} className="text-primary" />
           <h3 className="text-[14px] font-semibold text-foreground">
-            Retención de Pagos — {nombreMesActual} {anio}
+            {vistaPropia ? "Mi Retención de Pagos" : "Retención de Pagos"} — {nombreMesActual} {anio}
           </h3>
           {isFetching && !isLoading && (
             <Loader2 size={13} className="animate-spin text-muted-foreground" />
