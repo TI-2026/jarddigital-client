@@ -1,3 +1,4 @@
+import { ComisionBasePorPlan } from "../components/ComisionBasePorPlan";
 import { useState, useEffect, useCallback } from "react";
 import {
   Settings,
@@ -170,6 +171,8 @@ export const ReglasComisionPage = () => {
           <Plus size={16} /> Nueva Regla
         </button>
       </div>
+
+      <ComisionBasePorPlan />
 
       <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col">
         {isLoading ? (

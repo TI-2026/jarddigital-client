@@ -1,5 +1,5 @@
 import type { ColumnDef } from "@tanstack/react-table";
-import { Pencil, Trash2, RotateCcw, Star, Package } from "lucide-react";
+import { Pencil, Trash2, RotateCcw, Star, Package, Lock, LockOpen } from "lucide-react";
 import type { Producto } from "../types/productos.types";
 import { Badge } from "./Badge";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,8 @@ export function buildColumnsProductos(
   onEditar: (p: Producto) => void,
   onEliminar: (p: Producto) => void,
   onReactivar: (p: Producto) => void,
+  puedeEditar: boolean,
+  onHabilitar?: (p: Producto) => void,
 ): ColumnDef<Producto>[] {
   return [
     {
@@ -187,8 +189,22 @@ export function buildColumnsProductos(
       size: 110,
       cell: ({ row }) => {
         const p = row.original;
+        if (!p.edicion_habilitada || !puedeEditar) {
+          return onHabilitar && !p.edicion_habilitada ? (
+            <IconBtn onClick={() => onHabilitar(p)} title="Habilitar una edición"
+              colorClass="text-amber-600" bgClass="bg-amber-500/10 border-amber-500/20"
+              hoverClass="hover:bg-amber-500/20">
+              <Lock size={14} />
+            </IconBtn>
+          ) : (
+            <span className="inline-flex p-2 text-muted-foreground" title="Producto bloqueado">
+              <Lock size={14} aria-label="Producto bloqueado" />
+            </span>
+          );
+        }
         return (
           <div className="flex items-center gap-1.5">
+            <LockOpen size={14} className="text-emerald-500" aria-label="Una edición habilitada" />
             <IconBtn
               onClick={() => onEditar(p)}
               title="Editar"

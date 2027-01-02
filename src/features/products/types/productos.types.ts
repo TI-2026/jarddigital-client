@@ -4,6 +4,7 @@
 
 export interface Producto {
   id: number;
+  edicion_habilitada: boolean;
   nombre_campana: string;
   tipo_solucion: string;
   nombre_paquete: string;
@@ -22,8 +23,6 @@ export interface CreateProductoPayload {
   nombre_paquete: string;
   es_alto_valor: boolean;
   costo_fijo_plan: string;
-  comision_base_call: string;
-  comision_base_campo: string;
   fecha_fin_vigencia: string | null;
   activo: boolean;
 }

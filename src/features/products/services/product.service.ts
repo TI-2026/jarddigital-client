@@ -69,6 +69,11 @@ export const productosService = {
     return data;
   },
 
+  habilitarEdicion: async (id: number): Promise<Producto> => {
+    const { data } = await api.post<Producto>(`/sales/productos/${id}/habilitar-edicion/`);
+    return data;
+  },
+
   /** Borrado lógico (activo=false) */
   softDelete: async (id: number): Promise<void> => {
     const { data } = await api.delete(`/sales/productos/${id}/`);

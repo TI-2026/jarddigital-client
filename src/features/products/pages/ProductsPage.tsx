@@ -1,3 +1,4 @@
+import { useAuth } from "@/features/auth/context/useAuth";
 import { useState, useMemo, memo, useEffect, useRef } from "react";
 import {
   Plus,
@@ -123,6 +124,9 @@ const FilterChip = memo(function FilterChip({
 });
 
 export function ProductosPage() {
+  const { user } = useAuth();
+  const rol = user?.rol?.codigo ?? "";
+  const puedeEditar = ["DUENO", "COORDINADOR", "SUPERVISOR"].includes(rol);
   const [formOpen, setFormOpen] = useState(false);
   const [productoEditar, setProductoEditar] = useState<Producto | null>(null);
   const [productoEliminar, setProductoEliminar] = useState<Producto | null>(
@@ -283,10 +287,22 @@ export function ProductosPage() {
     ([k, v]) => v !== undefined && v !== "" && v !== null && k !== "search",
   ).length;
 
+  const handleHabilitar = async (producto: Producto) => {
+    try {
+      await productosService.habilitarEdicion(producto.id);
+      await Promise.all([refetchActivos(), refetchInactivos()]);
+      toast.success("Producto habilitado para una edición");
+    } catch {
+      toast.error("No se pudo abrir el candado");
+    }
+  };
+
   const columns = buildColumnsProductos(
     handleEditar,
     setProductoEliminar,
     handleReactivar,
+    puedeEditar,
+    rol === "DUENO" ? handleHabilitar : undefined,
   );
 
   const paginado =

@@ -1,3 +1,4 @@
+import { previsualizarComision, usePorcentajesComision } from "../services/comisiones.service";
 import { useEffect, memo } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -27,15 +28,6 @@ const schema = z.object({
     .string()
     .min(1, "Requerido")
     .refine((v) => !isNaN(Number(v)) && Number(v) >= 0, "Debe ser positivo"),
-  comision_base_call: z
-    .string()
-    .min(1, "Requerido")
-    .refine((v) => !isNaN(Number(v)) && Number(v) >= 0, "Debe ser positivo"),
-  comision_base_campo: z
-    .string()
-    .trim()
-    .min(1, "Ingresa la comisión CAMPO")
-    .refine((v) => Number.isFinite(Number(v)) && Number(v) >= 0, "Debe ser mayor o igual a 0"),
   fecha_fin_vigencia: z.string().nullable().optional(),
   activo: z.boolean(),
 });
@@ -226,7 +218,7 @@ function Divider() {
 const PreviewCard = memo(function PreviewCard({
   values,
 }: {
-  values: Partial<FormValues>;
+  values: Partial<FormValues> & { comision_base_call: string; comision_base_campo: string };
 }) {
   const costo = Number(values.costo_fijo_plan || 0);
   const comisionCall = Number(values.comision_base_call || 0);
@@ -331,14 +323,21 @@ export function ProductoForm({
       nombre_paquete: "",
       es_alto_valor: false,
       costo_fijo_plan: "",
-      comision_base_call: "",
-      comision_base_campo: "",
       fecha_fin_vigencia: null,
       activo: true,
     },
   });
 
-  const watchedValues = form.watch();
+  const valores = form.watch();
+  const porcentajes = usePorcentajesComision(open);
+  const tipoNormalizado = valores.tipo_solucion.toUpperCase().replace(/\s/g, "");
+  const altoValorFijo = tipoNormalizado === "1PLAY" ? false : tipoNormalizado === "3PLAY" ? true : undefined;
+  const watchedValues = {
+    ...valores,
+    es_alto_valor: altoValorFijo ?? valores.es_alto_valor,
+    comision_base_call: previsualizarComision(porcentajes.data, valores.tipo_solucion, valores.es_alto_valor, valores.costo_fijo_plan, "CALL"),
+    comision_base_campo: previsualizarComision(porcentajes.data, valores.tipo_solucion, valores.es_alto_valor, valores.costo_fijo_plan, "CAMPO"),
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -349,8 +348,6 @@ export function ProductoForm({
         nombre_paquete: productoParaEditar.nombre_paquete,
         es_alto_valor: productoParaEditar.es_alto_valor,
         costo_fijo_plan: productoParaEditar.costo_fijo_plan,
-        comision_base_call: productoParaEditar.comision_base_call,
-        comision_base_campo: productoParaEditar.comision_base_campo || "",
         fecha_fin_vigencia: productoParaEditar.fecha_fin_vigencia ?? null,
         activo: productoParaEditar.activo,
       });
@@ -361,8 +358,6 @@ export function ProductoForm({
         nombre_paquete: "",
         es_alto_valor: false,
         costo_fijo_plan: "",
-        comision_base_call: "",
-        comision_base_campo: "",
         fecha_fin_vigencia: null,
         activo: true,
       });
@@ -372,6 +367,7 @@ export function ProductoForm({
   const onSubmit = form.handleSubmit(async (values) => {
     const payload = {
       ...values,
+      es_alto_valor: altoValorFijo ?? values.es_alto_valor,
       fecha_fin_vigencia: values.fecha_fin_vigencia || null,
     };
 
@@ -509,38 +505,8 @@ export function ProductoForm({
                     />
                   )}
                 />
-                <Controller
-                  control={form.control}
-                  name="comision_base_call"
-                  render={({ field }) => (
-                    <TextInput
-                      label="Comisión CALL (S/)"
-                      required
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      placeholder="15.00"
-                      error={err.comision_base_call?.message}
-                      {...field}
-                    />
-                  )}
-                />
-                <Controller
-                  control={form.control}
-                  name="comision_base_campo"
-                  render={({ field }) => (
-                    <TextInput
-                      label="Comisión CAMPO (S/)"
-                      required
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      placeholder="0.00"
-                      error={err.comision_base_campo?.message}
-                      {...field}
-                    />
-                  )}
-                />
+                <TextInput label="Comisión CALL (S/)" value={watchedValues.comision_base_call} placeholder="Automática" readOnly />
+                <TextInput label="Comisión CAMPO (S/)" value={watchedValues.comision_base_campo} placeholder="Automática" readOnly />
               </div>
 
               {watchedValues.costo_fijo_plan &&
@@ -626,7 +592,11 @@ export function ProductoForm({
                   control={form.control}
                   name="es_alto_valor"
                   render={({ field }) => (
-                    <Toggle
+                    altoValorFijo !== undefined ? (
+                      <p className="text-sm text-muted-foreground">
+                        {altoValorFijo ? "3 PLAY · Alto Valor" : "1 PLAY · Sin Alto Valor"}
+                      </p>
+                    ) : <Toggle
                       label="Plan de Alto Valor"
                       description="Activa para planes premium — aparecerá destacado con una estrella dorada."
                       checked={field.value}
